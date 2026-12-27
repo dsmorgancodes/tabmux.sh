@@ -1,0 +1,335 @@
+import AppKit
+import TabmuxCore
+
+/// Carries out the shortcuts.
+final class Controller {
+    private let ax = AXWindows()
+    private let panel = SwitcherPanel()
+    private var order = WindowOrder()
+    private var cycle = SplitCycle()
+    private var windows: [CGWindowID: Window] = [:]
+    private var existing: Set<CGWindowID> = []
+    /// The window in use.
+    private var current: CGWindowID?
+    /// The window tabmux last switched to. macOS takes a moment to report it as in use.
+    private var switched: (id: CGWindowID, at: Date)?
+    /// Most recently used first.
+    private var recent: [CGWindowID] = []
+    private var selected: CGWindowID?
+    private var pendingShow: DispatchWorkItem?
+
+    /// A screen, and the part of it windows can use, measured down from the top.
+    private struct Display {
+        let id: CGDirectDisplayID
+        let whole: CGRect
+        let area: CGRect
+        /// Four across only works on a very wide screen.
+        var maxColumns: Int { area.width >= 2560 ? 4 : 3 }
+    }
+
+    /// What a display should be showing. A change means its windows need arranging again.
+    private struct Goal: Equatable {
+        let layout: Layout
+        let ids: [CGWindowID]
+        let area: CGRect
+    }
+
+    private var layout = Layout.off
+    private var arranger = Arranger()
+    /// The last arrangement on each display, from a layout or a split.
+    private var arrangements: [CGDirectDisplayID: Arrangement] = [:]
+    private var reached: [CGDirectDisplayID: (goal: Goal, existing: Set<CGWindowID>)] = [:]
+    private var seen: [CGDirectDisplayID: (goal: Goal, since: Date)] = [:]
+    private var lastApplied = Date.distantPast
+    private var moved: [CGWindowID: Date] = [:]
+    private var looks: [DispatchWorkItem] = []
+    private static let resizeStep: CGFloat = 0.05
+
+    /// False while paused or without permission.
+    var isActive = false
+    /// Which side window 1 takes in half and stack.
+    var firstOnRight = true
+
+    init() {
+        ax.onChange = { [weak self] in self?.lookSoon() }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [
+            NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.activeSpaceDidChangeNotification,
+        ] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                if name == NSWorkspace.didTerminateApplicationNotification,
+                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                    self?.ax.forgetApp(app.processIdentifier)
+                }
+                self?.lookSoon()
+            }
+        }
+    }
+
+    /// Something changed. macOS can take a moment to update its list of windows, so look a few times.
+    private func lookSoon() {
+        looks.forEach { $0.cancel() }
+        looks = [0, 0.04, 0.1, 0.2, 0.35].map { delay in
+            let look = DispatchWorkItem { [weak self] in self?.tick() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: look)
+            return look
+        }
+    }
+
+    /// Notices new, closed and focused windows.
+    func refresh() {
+        existing = Window.existingIDs()
+        let shown = ax.standard(among: Window.onScreen(), existing: existing)
+        windows = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        order.update(shown: shown, existing: existing)
+        recent.removeAll { !existing.contains($0) }
+        arranger.forgetClosed(existing: existing)
+        moved = moved.filter { existing.contains($0.key) }
+        current = findCurrent(frontToBack: shown)
+        if let current { markUsed(current) }
+    }
+
+    /// Runs regularly to keep up with windows opening, closing and moving.
+    func tick() {
+        guard isActive else { return }
+        refresh()
+        // Wait for the mouse, so a window is never pulled away while it is being dragged.
+        if NSEvent.pressedMouseButtons == 0 { fill(waitUntilSettled: true) }
+    }
+
+    func setLayout(_ new: Layout) {
+        layout = new
+        arranger.forgetWidths()
+        reached = [:]
+        guard new != .off else { return }
+        refresh()
+        fill(waitUntilSettled: false)
+    }
+
+    func perform(_ action: Action) {
+        switch action {
+        case .focusSlot(let slot):
+            endSwitching()
+            refresh()
+            if let id = order.window(inSlot: slot) { focus(id) }
+        case .moveToSlot(let slot):
+            endSwitching()
+            refresh()
+            moveCurrent { order.move($0, toSlot: slot) }
+        case .makeFirst:
+            endSwitching()
+            refresh()
+            moveCurrent { order.swapWithFirst($0, among: swappable(with: $0)) }
+        case .split(let count):
+            endSwitching()
+            refresh()
+            split(count)
+        case .resize(let direction):
+            endSwitching()
+            refresh()
+            resize(by: CGFloat(direction) * Self.resizeStep)
+        case .toggleLayout:
+            // The app delegate saves the choice, then calls setLayout.
+            endSwitching()
+        case .switcherStep(let step):
+            self.step(step)
+        case .switcherCommit:
+            let id = selected
+            endSwitching()
+            if let id { focus(id) }
+        case .switcherCancel:
+            endSwitching()
+        }
+    }
+
+    func endSwitching() {
+        pendingShow?.cancel()
+        pendingShow = nil
+        selected = nil
+        panel.hide()
+    }
+
+    /// The front window of the app in use. Read from the window list because some apps,
+    /// Chrome-based ones especially, do not always tell Accessibility which window has focus.
+    private func findCurrent(frontToBack shown: [Window]) -> CGWindowID? {
+        if let switched, windows[switched.id] != nil, Date().timeIntervalSince(switched.at) < 0.3 { return switched.id }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
+        return shown.first { $0.pid == pid }?.id
+    }
+
+    private func moveCurrent(_ move: (CGWindowID) -> Void) {
+        guard let id = current else { return }
+        move(id)
+        if layout == .off { flashOrder(selecting: id) } else { fill(waitUntilSettled: false) }
+    }
+
+    /// Without a layout nothing on screen moves, so show the new order for a moment.
+    private func flashOrder(selecting id: CGWindowID) {
+        selected = id
+        showPanel()
+        selected = nil
+        let work = DispatchWorkItem { [weak self] in self?.panel.hide() }
+        pendingShow = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+    }
+
+    /// Windows on the same display that the layout also arranges.
+    private func swappable(with id: CGWindowID) -> [CGWindowID] {
+        guard let display = displays().first(where: { isOn($0, id) }) else { return order.visible }
+        return order.visible.filter { isOn(display, $0) && (layout == .off || ax.isResizable($0)) }
+    }
+
+    private func isOn(_ display: Display, _ id: CGWindowID) -> Bool {
+        guard let frame = windows[id]?.frame else { return false }
+        return display.whole.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    private func markUsed(_ id: CGWindowID) {
+        recent.removeAll { $0 == id }
+        recent.insert(id, at: 0)
+    }
+
+    private func focus(_ id: CGWindowID) {
+        guard windows[id] != nil else { return }
+        ax.focus(id)
+        switched = (id, Date())
+        current = id
+        markUsed(id)
+    }
+
+    /// The first Tab picks the previous window, so a quick tap flips between two.
+    /// Each further Tab moves through the slots.
+    private func step(_ step: Int) {
+        let isFirst = selected == nil
+        if isFirst { refresh() }
+        let ids = order.visible
+        guard !ids.isEmpty else { return }
+
+        let from = selected ?? current
+        if isFirst, step > 0, let previous = recent.first(where: { $0 != from && windows[$0] != nil }) {
+            selected = previous
+        } else if let from, let index = ids.firstIndex(of: from) {
+            selected = ids[(index + step + ids.count) % ids.count]
+        } else {
+            selected = step > 0 ? ids.first : ids.last
+        }
+
+        if isFirst {
+            // A quick flip should not flash the list.
+            let work = DispatchWorkItem { [weak self] in self?.showPanel() }
+            pendingShow = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        } else {
+            pendingShow?.cancel()
+            showPanel()
+        }
+    }
+
+    private func showPanel() {
+        let ids = order.visible
+        guard let selected, let index = ids.firstIndex(of: selected) else { return }
+        let rows = ids.enumerated().map { offset, id in
+            let title = ax.title(id)
+            let app = windows[id]?.app ?? ""
+            return "\(offset + 1)   \(app)" + (title.isEmpty || title == app ? "" : "  –  \(title)")
+        }
+        panel.show(rows, selected: index)
+    }
+
+    private func split(_ count: Int) {
+        let ids = cycle.next(count, order: order.visible, focused: current)
+        guard let first = ids.first, let display = displays().first(where: { $0.id == NSScreen.main?.displayID }) else { return }
+        apply(Arrangement(columns: ids.map { [$0] }), on: display)
+        ids.forEach(ax.raise)
+        focus(first)
+    }
+
+    /// Arranges every display whose windows have changed.
+    private func fill(waitUntilSettled: Bool) {
+        guard layout != .off else { return }
+        for display in displays() {
+            let ids = order.visible.filter { ax.isResizable($0) && isOn(display, $0) }
+            let goal = Goal(layout: layout, ids: ids, area: display.area)
+            guard goal != reached[display.id]?.goal else { continue }
+            if waitUntilSettled, !isOpenOrClose(goal, on: display) {
+                // Mid-way through changing desktop, macOS can report a mix of both.
+                if seen[display.id]?.goal != goal { seen[display.id] = (goal, Date()) }
+                guard let since = seen[display.id]?.since, Date().timeIntervalSince(since) >= 0.2 else { continue }
+            }
+            reached[display.id] = (goal, existing)
+            guard !ids.isEmpty, !ids.contains(where: ax.isFullScreen) else { continue }
+            apply(arranger.arrange(layout, ids: ids, maxColumns: display.maxColumns), on: display)
+        }
+    }
+
+    /// True when windows were only opened or closed, which is safe to act on at once.
+    private func isOpenOrClose(_ goal: Goal, on display: Display) -> Bool {
+        guard let before = reached[display.id], before.goal.area == goal.area else { return false }
+        let opened = Set(goal.ids).subtracting(before.goal.ids)
+        let closed = Set(before.goal.ids).subtracting(goal.ids)
+        return opened.isDisjoint(with: before.existing) && closed.isDisjoint(with: existing)
+    }
+
+    private func resize(by change: CGFloat) {
+        guard let id = current, let frame = windows[id]?.frame, ax.isResizable(id), !ax.isFullScreen(id) else { return }
+        let displays = displays()
+        if let display = displays.first(where: { arrangements[$0.id]?.ids.contains(id) == true }),
+           var arrangement = arrangements[display.id], arrangement.columns.count > 1,
+           arrangement.ids.allSatisfy({ windows[$0] != nil }),
+           layout != .off || isInPlace(id, frame, arrangement, display) {
+            guard arrangement.resize(id, by: change) else { return }
+            if layout != .off { arranger.keep(arrangement) }
+            apply(arrangement, on: display)
+            return
+        }
+        // Not part of a split or layout, so change this window alone, from its middle.
+        guard let area = displays.first(where: { $0.whole.contains(CGPoint(x: frame.midX, y: frame.midY)) })?.area else { return }
+        let width = min(max(frame.width + area.width * change, area.width * 0.1), area.width)
+        let left = min(max(frame.midX - width / 2, area.minX), area.maxX - width)
+        ax.setFrame(CGRect(x: left.rounded(), y: frame.minY, width: width.rounded(), height: frame.height), of: id)
+    }
+
+    /// False once you have moved a window out of its split. Allows for apps that round their size.
+    private func isInPlace(_ id: CGWindowID, _ frame: CGRect, _ arrangement: Arrangement, _ display: Display) -> Bool {
+        // Windows may still be on their way there.
+        if Date().timeIntervalSince(lastApplied) < 1 { return true }
+        guard let expected = frames(arrangement, on: display).first(where: { $0.id == id })?.frame else { return false }
+        return abs(frame.minX - expected.minX) < 40 && abs(frame.width - expected.width) < 40
+    }
+
+    private func apply(_ arrangement: Arrangement, on display: Display) {
+        arrangements[display.id] = arrangement
+        lastApplied = Date()
+        for (id, frame) in frames(arrangement, on: display) where windows[id]?.frame != frame || isMoving(id) {
+            moved[id] = Date()
+            ax.setFrame(frame, of: id)
+        }
+    }
+
+    /// True when a window was moved too recently for its reported place to be trusted.
+    private func isMoving(_ id: CGWindowID) -> Bool {
+        moved[id].map { Date().timeIntervalSince($0) < 1 } ?? false
+    }
+
+    private func frames(_ arrangement: Arrangement, on display: Display) -> [(id: CGWindowID, frame: CGRect)] {
+        arrangement.frames(in: display.area, mirrored: layout == .halfAndStack && firstOnRight)
+    }
+
+    private func displays() -> [Display] {
+        guard let primary = NSScreen.screens.first else { return [] }
+        // AppKit measures up from the bottom of the main screen; Accessibility measures down from the top.
+        func flipped(_ rect: CGRect) -> CGRect {
+            CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+        }
+        return NSScreen.screens.compactMap { screen in
+            screen.displayID.map { Display(id: $0, whole: flipped(screen.frame), area: flipped(screen.visibleFrame)) }
+        }
+    }
+}
+
+private extension NSScreen {
+    var displayID: CGDirectDisplayID? {
+        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    }
+}

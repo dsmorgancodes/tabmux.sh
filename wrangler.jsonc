@@ -1,0 +1,21 @@
+// The website at https://tabmux.sh: the files in site/, and server/worker.js for sales.
+// Deploy a new version of the app and the site: ./scripts/release.sh --publish
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "tabmux",
+  "account_id": "b4b4f82b5b891d2837d65c04cc10573f",
+  "compatibility_date": "2026-12-01",
+  "main": "server/worker.js",
+  // Both come from the payment link in Stripe. Empty means not on sale.
+  "vars": { "PAYMENT_LINK_URL": "", "PAYMENT_LINK_ID": "" },
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [{ "pattern": "tabmux.sh", "custom_domain": true }],
+  "assets": {
+    "directory": "./site",
+    "binding": "ASSETS",
+    "run_worker_first": ["/buy", "/thanks"],
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tabmux: like tmux, for your whole Mac</title>
+<meta name="description" content="Numbered windows, a last-window flip and even panes, for every app on your Mac.">
+<link rel="canonical" href="https://tabmux.sh/">
+<meta property="og:title" content="tabmux: like tmux, for your whole Mac">
+<meta property="og:description" content="Numbered windows, a last-window flip and even panes, for every app on your Mac.">
+<meta property="og:url" content="https://tabmux.sh/">
+<meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="40" height="40">tabmux</a>
+  <a class="np" href="https://nerdypros.com">by <img src="/nerdypros.svg" alt="" width="28" height="28">NerdyPros</a>
+</header>
+<main>
+<div class="hero">
+  <div class="logo">
+    <button type="button" class="live" data-n="1" aria-label="Split the tabmux logo into windows"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M20 14v35M12 26h16q7 0 7 7v16M35 33q0-7 7-7h1q7 0 7 7v16"/></svg><i>1</i><i>2</i><i>3</i><i>4</i></button>
+    <p class="hint"><span class="wide">Click the logo to split it. Press 1 to 4 to switch.</span><span class="slim">Tap the logo to split it.</span></p>
+  </div>
+  <div>
+    <h1>If you know tmux, you know tabmux.</h1>
+    <p class="lead">Numbered windows, a last-window flip and even panes, for every app on your Mac.</p>
+  </div>
+</div>
+<section class="moves">
+<h2>Same moves, no prefix key</h2>
+<p>tmux keeps terminal windows in a numbered list and splits them into panes. tabmux does the same with your Mac windows.</p>
+<table><thead><tr><th scope="col">What you want</th><th scope="col">tmux</th><th scope="col">tabmux</th></tr></thead><tbody>
+<tr><th scope="row">Go to window 1</th><td><kbd>⌃ b</kbd> <kbd>1</kbd></td><td><kbd>⌘</kbd> <kbd>1</kbd></td></tr>
+<tr><th scope="row">Go to the last window</th><td><kbd>⌃ b</kbd> <kbd>l</kbd></td><td><kbd>⌘</kbd> <kbd>Tab</kbd></td></tr>
+<tr><th scope="row">Even panes, side by side</th><td><kbd>⌃ b</kbd> <kbd>⌥ 1</kbd></td><td><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>2</kbd></td></tr></tbody></table>
+</section>
+<section>
+<div class="row"><div class="icon" aria-hidden="true"><i>1</i><i class=a>2</i><i>3</i></div><div><h2>Every window has a number</h2><p>Your editor can always be 1 and your browser always 2. The order never reshuffles.</p><p><kbd>⌘</kbd> <kbd>1</kbd> to <kbd>9</kbd></p></div></div>
+<div class="row"><div class="icon" aria-hidden="true"><i>1</i><i class=a>2</i></div><div><h2>Flip to the last one</h2><p>One tap takes you back to the window you just left. Another tap returns you.</p><p><kbd>⌘</kbd> <kbd>Tab</kbd></p></div></div>
+<div class="row"><div class="icon" aria-hidden="true"><i class=a></i><i></i><i></i><i></i></div><div><h2>Split into even panes</h2><p>Two, three or four windows in equal shares. Press again for the next group.</p><p><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>2</kbd> to <kbd>4</kbd></p></div></div>
+</section>
+<section class="new">
+<h2>Never used tmux?</h2>
+<p>You don’t need to. Number your windows, press the number, and you are there.</p>
+</section>
+<section class="get" id="get">
+<h2>Get tabmux</h2>
+<p>$5, once. Every future update is included. It needs macOS 14 or later.</p>
+<p><a class="buy" href="/buy">Buy tabmux for $5</a></p>
+<p>Then paste this into Terminal to install it:</p>
+<pre>curl -fsSL https://tabmux.sh/install | sh</pre>
+<details><summary>Download it instead</summary>
+<ol><li><a href="/download/tabmux.zip">Download tabmux</a>, open the file, and move tabmux to your Applications folder.</li>
+<li>Open tabmux. macOS will say it can’t check the app, because we don’t distribute through Apple.</li>
+<li>Go to System Settings, then Privacy &amp; Security, scroll down, and click Open Anyway.</li></ol></details>
+</section>
+</main>
+<footer>
+  <p>tabmux is an early version.</p>
+  <a class="np" href="https://nerdypros.com"><img src="/nerdypros.svg" alt="" width="48" height="48">Made by NerdyPros</a>
+</footer>
+</div>
+</body>
+</html>

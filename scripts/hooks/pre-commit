@@ -1,0 +1,12 @@
+#!/bin/sh
+# Refuses a commit that adds something that looks like a secret. Turn on in a new clone with:
+#   git config core.hooksPath scripts/hooks
+files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)\.(dev\.vars|env)|\.(pem|p12|key|keychain-db)$' || true)
+lines=$(git diff --cached -U0 | grep -E '^\+' \
+  | grep -cE '(sk|rk)_(live|test)_[A-Za-z0-9]{8}|whsec_[A-Za-z0-9]{8}|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' || true)
+if [ -n "$files" ] || [ "$lines" -gt 0 ]; then
+  echo "Stopped: this commit looks like it contains a secret." >&2
+  [ -z "$files" ] || echo "Files: $files" >&2
+  [ "$lines" -eq 0 ] || echo "Lines that look like keys: $lines" >&2
+  exit 1
+fi
