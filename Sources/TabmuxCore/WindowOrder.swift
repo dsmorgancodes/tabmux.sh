@@ -13,6 +13,12 @@ public struct WindowOrder {
         return all.filter(ids.contains)
     }
 
+    /// Visible windows on one screen, in slot order.
+    public func visible(on screen: Screen, of screens: [Screen]) -> [CGWindowID] {
+        let ids = Set(shown.filter { screens.holding($0.frame) == screen }.map(\.id))
+        return all.filter(ids.contains)
+    }
+
     /// New windows go to the end. Hidden windows keep their place until they are closed.
     public mutating func update(shown now: [Window], existing: Set<CGWindowID>) {
         let nowIDs = Set(now.map(\.id))

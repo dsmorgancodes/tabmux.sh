@@ -18,26 +18,20 @@ final class Controller {
     private var selected: CGWindowID?
     private var pendingShow: DispatchWorkItem?
 
-    /// A screen, and the part of it windows can use, measured down from the top.
-    private struct Display {
-        let id: CGDirectDisplayID
-        let whole: CGRect
-        let area: CGRect
-        /// Four across only works on a very wide screen.
-        var maxColumns: Int { area.width >= 2560 ? 4 : 3 }
-    }
-
-    /// What a display should be showing. A change means its windows need arranging again.
+    /// What a screen should be showing. A change means its windows need arranging again.
     private struct Goal: Equatable {
+        let desktop: String
         let layout: Layout
+        let firstOnRight: Bool
         let ids: [CGWindowID]
         let area: CGRect
     }
 
-    private var layout = Layout.off
-    private var arranger = Arranger()
-    /// The last arrangement on each display, from a layout or a split.
-    private var arrangements: [CGDirectDisplayID: Arrangement] = [:]
+    private var layouts = LayoutChoices()
+    /// Each desktop is arranged by itself, so nothing here is shared between them.
+    private var arrangers: [String: Arranger] = [:]
+    /// The last arrangement on each desktop, from a layout or a split.
+    private var arrangements: [String: Arrangement] = [:]
     private var reached: [CGDirectDisplayID: (goal: Goal, existing: Set<CGWindowID>)] = [:]
     private var seen: [CGDirectDisplayID: (goal: Goal, since: Date)] = [:]
     private var lastApplied = Date.distantPast
@@ -84,7 +78,7 @@ final class Controller {
         windows = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         order.update(shown: shown, existing: existing)
         recent.removeAll { !existing.contains($0) }
-        arranger.forgetClosed(existing: existing)
+        for desktop in arrangers.keys { arrangers[desktop]?.forgetClosed(existing: existing) }
         moved = moved.filter { existing.contains($0.key) }
         current = findCurrent(frontToBack: shown)
         if let current { markUsed(current) }
@@ -98,11 +92,13 @@ final class Controller {
         if NSEvent.pressedMouseButtons == 0 { fill(waitUntilSettled: true) }
     }
 
-    func setLayout(_ new: Layout) {
-        layout = new
-        arranger.forgetWidths()
-        reached = [:]
-        guard new != .off else { return }
+    /// Desktops whose layout stays the same are left as they are.
+    func setLayouts(_ new: LayoutChoices) {
+        let old = layouts
+        layouts = new
+        arrangers = arrangers.filter { old[$0.key] == new[$0.key] }
+        reached = reached.filter { old[$0.value.goal.desktop] == new[$0.value.goal.desktop] }
+        guard isActive else { return }
         refresh()
         fill(waitUntilSettled: false)
     }
@@ -130,8 +126,9 @@ final class Controller {
             refresh()
             resize(by: CGFloat(direction) * Self.resizeStep)
         case .toggleLayout:
-            // The app delegate saves the choice, then calls setLayout.
+            // The app delegate saves the choice for `currentDesktop`, then calls setLayouts.
             endSwitching()
+            refresh()
         case .switcherStep(let step):
             self.step(step)
         case .switcherCommit:
@@ -161,7 +158,7 @@ final class Controller {
     private func moveCurrent(_ move: (CGWindowID) -> Void) {
         guard let id = current else { return }
         move(id)
-        if layout == .off { flashOrder(selecting: id) } else { fill(waitUntilSettled: false) }
+        if layouts[currentDesktop] == .off { flashOrder(selecting: id) } else { fill(waitUntilSettled: false) }
     }
 
     /// Without a layout nothing on screen moves, so show the new order for a moment.
@@ -174,15 +171,25 @@ final class Controller {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
     }
 
-    /// Windows on the same display that the layout also arranges.
-    private func swappable(with id: CGWindowID) -> [CGWindowID] {
-        guard let display = displays().first(where: { isOn($0, id) }) else { return order.visible }
-        return order.visible.filter { isOn(display, $0) && (layout == .off || ax.isResizable($0)) }
+    /// The desktop in use.
+    var currentDesktop: String { currentScreen(of: connectedScreens())?.desktop ?? "" }
+
+    /// The screen with the window in use, or the one with the menu bar in use when it is empty.
+    private func currentScreen(of screens: [Screen]) -> Screen? {
+        current.flatMap { windows[$0] }.flatMap { screens.holding($0.frame) }
+            ?? screens.first { $0.id == NSScreen.main?.displayID }
     }
 
-    private func isOn(_ display: Display, _ id: CGWindowID) -> Bool {
-        guard let frame = windows[id]?.frame else { return false }
-        return display.whole.contains(CGPoint(x: frame.midX, y: frame.midY))
+    /// Windows on the same screen that the layout also arranges.
+    private func swappable(with id: CGWindowID) -> [CGWindowID] {
+        let screens = connectedScreens()
+        guard let frame = windows[id]?.frame, let screen = screens.holding(frame) else { return order.visible }
+        if layouts[screen.desktop] == .off { return order.visible(on: screen, of: screens) }
+        return arrangeable(on: screen, of: screens)
+    }
+
+    private func arrangeable(on screen: Screen, of screens: [Screen]) -> [CGWindowID] {
+        order.visible(on: screen, of: screens).filter(ax.isResizable)
     }
 
     private func markUsed(_ id: CGWindowID) {
@@ -238,34 +245,46 @@ final class Controller {
     }
 
     private func split(_ count: Int) {
-        let ids = cycle.next(count, order: order.visible, focused: current)
-        guard let first = ids.first, let display = displays().first(where: { $0.id == NSScreen.main?.displayID }) else { return }
-        apply(Arrangement(columns: ids.map { [$0] }), on: display)
+        let screens = connectedScreens()
+        guard let screen = currentScreen(of: screens) else { return }
+        let ids = cycle.next(count, order: arrangeable(on: screen, of: screens), focused: current)
+        guard let first = ids.first, !ids.contains(where: ax.isFullScreen) else { return }
+        apply(Arrangement(columns: ids.map { [$0] }), on: screen)
         ids.forEach(ax.raise)
         focus(first)
     }
 
-    /// Arranges every display whose windows have changed.
+    /// Arranges each screen whose windows have changed, if its desktop has a layout.
     private func fill(waitUntilSettled: Bool) {
-        guard layout != .off else { return }
-        for display in displays() {
-            let ids = order.visible.filter { ax.isResizable($0) && isOn(display, $0) }
-            let goal = Goal(layout: layout, ids: ids, area: display.area)
-            guard goal != reached[display.id]?.goal else { continue }
-            if waitUntilSettled, !isOpenOrClose(goal, on: display) {
-                // Mid-way through changing desktop, macOS can report a mix of both.
-                if seen[display.id]?.goal != goal { seen[display.id] = (goal, Date()) }
-                guard let since = seen[display.id]?.since, Date().timeIntervalSince(since) >= 0.2 else { continue }
+        let screens = connectedScreens()
+        for screen in screens {
+            let layout = layouts[screen.desktop]
+            guard layout != .off else {
+                reached[screen.id] = nil
+                continue
             }
-            reached[display.id] = (goal, existing)
+            let ids = arrangeable(on: screen, of: screens)
+            let goal = Goal(
+                desktop: screen.desktop, layout: layout, firstOnRight: firstOnRight, ids: ids, area: screen.area
+            )
+            guard goal != reached[screen.id]?.goal else { continue }
+            if waitUntilSettled, !isOpenOrClose(goal, on: screen) {
+                // Mid-way through changing desktop, macOS can report a mix of both.
+                if seen[screen.id]?.goal != goal { seen[screen.id] = (goal, Date()) }
+                guard let since = seen[screen.id]?.since, Date().timeIntervalSince(since) >= 0.2 else { continue }
+            }
+            reached[screen.id] = (goal, existing)
             guard !ids.isEmpty, !ids.contains(where: ax.isFullScreen) else { continue }
-            apply(arranger.arrange(layout, ids: ids, maxColumns: display.maxColumns), on: display)
+            let arrangement = arrangers[screen.desktop, default: Arranger()]
+                .arrange(layout, ids: ids, maxColumns: screen.maxColumns)
+            apply(arrangement, on: screen)
         }
     }
 
     /// True when windows were only opened or closed, which is safe to act on at once.
-    private func isOpenOrClose(_ goal: Goal, on display: Display) -> Bool {
-        guard let before = reached[display.id], before.goal.area == goal.area else { return false }
+    private func isOpenOrClose(_ goal: Goal, on screen: Screen) -> Bool {
+        guard let before = reached[screen.id], before.goal.desktop == goal.desktop,
+              before.goal.area == goal.area else { return false }
         let opened = Set(goal.ids).subtracting(before.goal.ids)
         let closed = Set(before.goal.ids).subtracting(goal.ids)
         return opened.isDisjoint(with: before.existing) && closed.isDisjoint(with: existing)
@@ -273,35 +292,36 @@ final class Controller {
 
     private func resize(by change: CGFloat) {
         guard let id = current, let frame = windows[id]?.frame, ax.isResizable(id), !ax.isFullScreen(id) else { return }
-        let displays = displays()
-        if let display = displays.first(where: { arrangements[$0.id]?.ids.contains(id) == true }),
-           var arrangement = arrangements[display.id], arrangement.columns.count > 1,
-           arrangement.ids.allSatisfy({ windows[$0] != nil }),
-           layout != .off || isInPlace(id, frame, arrangement, display) {
+        let screens = connectedScreens()
+        guard let screen = screens.holding(frame) else { return }
+        let hasLayout = layouts[screen.desktop] != .off
+        if var arrangement = arrangements[screen.desktop], arrangement.columns.count > 1, arrangement.ids.contains(id),
+           Set(arrangement.ids).isSubset(of: order.visible(on: screen, of: screens)),
+           hasLayout || isInPlace(id, frame, arrangement, screen) {
             guard arrangement.resize(id, by: change) else { return }
-            if layout != .off { arranger.keep(arrangement) }
-            apply(arrangement, on: display)
+            if hasLayout { arrangers[screen.desktop, default: Arranger()].keep(arrangement) }
+            apply(arrangement, on: screen)
             return
         }
         // Not part of a split or layout, so change this window alone, from its middle.
-        guard let area = displays.first(where: { $0.whole.contains(CGPoint(x: frame.midX, y: frame.midY)) })?.area else { return }
+        let area = screen.area
         let width = min(max(frame.width + area.width * change, area.width * 0.1), area.width)
         let left = min(max(frame.midX - width / 2, area.minX), area.maxX - width)
         ax.setFrame(CGRect(x: left.rounded(), y: frame.minY, width: width.rounded(), height: frame.height), of: id)
     }
 
     /// False once you have moved a window out of its split. Allows for apps that round their size.
-    private func isInPlace(_ id: CGWindowID, _ frame: CGRect, _ arrangement: Arrangement, _ display: Display) -> Bool {
+    private func isInPlace(_ id: CGWindowID, _ frame: CGRect, _ arrangement: Arrangement, _ screen: Screen) -> Bool {
         // Windows may still be on their way there.
         if Date().timeIntervalSince(lastApplied) < 1 { return true }
-        guard let expected = frames(arrangement, on: display).first(where: { $0.id == id })?.frame else { return false }
+        guard let expected = frames(arrangement, on: screen).first(where: { $0.id == id })?.frame else { return false }
         return abs(frame.minX - expected.minX) < 40 && abs(frame.width - expected.width) < 40
     }
 
-    private func apply(_ arrangement: Arrangement, on display: Display) {
-        arrangements[display.id] = arrangement
+    private func apply(_ arrangement: Arrangement, on screen: Screen) {
+        arrangements[screen.desktop] = arrangement
         lastApplied = Date()
-        for (id, frame) in frames(arrangement, on: display) where windows[id]?.frame != frame || isMoving(id) {
+        for (id, frame) in frames(arrangement, on: screen) where windows[id]?.frame != frame || isMoving(id) {
             moved[id] = Date()
             ax.setFrame(frame, of: id)
         }
@@ -312,24 +332,7 @@ final class Controller {
         moved[id].map { Date().timeIntervalSince($0) < 1 } ?? false
     }
 
-    private func frames(_ arrangement: Arrangement, on display: Display) -> [(id: CGWindowID, frame: CGRect)] {
-        arrangement.frames(in: display.area, mirrored: layout == .halfAndStack && firstOnRight)
-    }
-
-    private func displays() -> [Display] {
-        guard let primary = NSScreen.screens.first else { return [] }
-        // AppKit measures up from the bottom of the main screen; Accessibility measures down from the top.
-        func flipped(_ rect: CGRect) -> CGRect {
-            CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
-        }
-        return NSScreen.screens.compactMap { screen in
-            screen.displayID.map { Display(id: $0, whole: flipped(screen.frame), area: flipped(screen.visibleFrame)) }
-        }
-    }
-}
-
-private extension NSScreen {
-    var displayID: CGDirectDisplayID? {
-        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    private func frames(_ arrangement: Arrangement, on screen: Screen) -> [(id: CGWindowID, frame: CGRect)] {
+        arrangement.frames(in: screen.area, mirrored: layouts[screen.desktop] == .halfAndStack && firstOnRight)
     }
 }

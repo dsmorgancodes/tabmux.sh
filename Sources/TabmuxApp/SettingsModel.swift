@@ -4,7 +4,7 @@ import TabmuxCore
 /// Holds the shortcuts, saves changes, and records new ones.
 final class SettingsModel: ObservableObject {
     @Published private(set) var shortcuts: Shortcuts
-    @Published private(set) var layout: Layout
+    @Published private(set) var layouts: LayoutChoices
     @Published private(set) var firstOnRight: Bool
     @Published private(set) var recording: Command?
     @Published private(set) var problem: (command: Command, text: String)?
@@ -13,13 +13,14 @@ final class SettingsModel: ObservableObject {
 
     /// Called with a new set of shortcuts.
     var onChange: (Shortcuts) -> Void = { _ in }
-    var onLayout: (Layout) -> Void = { _ in }
+    var onLayout: () -> Void = {}
     /// Called with true to send the next key press to `record`, and false to stop.
     var onRecording: (Bool) -> Void = { _ in }
 
     private let store: UserDefaults
     private static let key = "shortcuts"
     private static let layoutKey = "layout"
+    private static let desktopLayoutsKey = "desktopLayouts"
     private static let sideKey = "firstOnRight"
     private static let escape: Int64 = 53
 
@@ -27,25 +28,34 @@ final class SettingsModel: ObservableObject {
         self.store = store
         shortcuts = store.data(forKey: Self.key)
             .flatMap { try? JSONDecoder().decode(Shortcuts.self, from: $0) } ?? .defaults
-        layout = store.string(forKey: Self.layoutKey).flatMap(Layout.init) ?? .off
+        let byDesktop = store.dictionary(forKey: Self.desktopLayoutsKey) as? [String: String] ?? [:]
+        layouts = LayoutChoices(
+            everywhere: store.string(forKey: Self.layoutKey).flatMap(Layout.init) ?? .off,
+            byDesktop: byDesktop.compactMapValues(Layout.init)
+        )
         firstOnRight = store.object(forKey: Self.sideKey) as? Bool ?? true
     }
 
     func setFirstOnRight(_ new: Bool) {
         firstOnRight = new
         store.set(new, forKey: Self.sideKey)
-        onLayout(layout)
+        onLayout()
     }
 
-    func setLayout(_ new: Layout) {
-        layout = new
-        store.set(new.rawValue, forKey: Self.layoutKey)
-        onLayout(new)
+    func setLayoutEverywhere(_ new: Layout) {
+        layouts.setEverywhere(new)
+        saveLayouts()
     }
 
-    /// Turns a layout on, or off when it is already on.
-    func toggle(_ choice: Layout) {
-        setLayout(layout == choice ? .off : choice)
+    func toggle(_ layout: Layout, on desktop: String) {
+        layouts.toggle(layout, on: desktop)
+        saveLayouts()
+    }
+
+    private func saveLayouts() {
+        store.set(layouts.everywhere.rawValue, forKey: Self.layoutKey)
+        store.set(layouts.byDesktop.mapValues(\.rawValue), forKey: Self.desktopLayoutsKey)
+        onLayout()
     }
 
     func startRecording(_ command: Command) {

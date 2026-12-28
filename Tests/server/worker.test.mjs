@@ -28,11 +28,19 @@ test("a paid checkout gets a valid key, the same one each time", async () => {
   assert.match(payload.toString(), /^tabmux:[0-9a-f]{24}$/);
   assert.ok(verify(null, payload, publicKey, signature));
   assert.ok((await (await get(link)).text()).includes(key));
+  assert.ok(first.includes("mailto:support@nerdypros.com?subject=TabMux%20Support"));
+});
+
+test("an order that a coupon makes free gets a key", async () => {
+  stripe({ ...paid, status: "complete", payment_status: "no_payment_required" });
+  assert.match(await (await get(link)).text(), /unlock\?key=/);
 });
 
 test("nobody else gets a key", async () => {
   for (const [session, status, expected] of [
     [{ ...paid, payment_status: "unpaid" }, 200, 402],
+    [{ ...paid, status: "open", payment_status: "no_payment_required" }, 200, 402],
+    [{ ...paid, status: "complete", payment_status: "no_payment_required", payment_link: "plink_other" }, 200, 404],
     [{ ...paid, payment_link: "plink_other" }, 200, 404],
     [{ ...paid, payment_link: null }, 200, 404],
     [{}, 404, 404],

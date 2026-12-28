@@ -9,6 +9,7 @@ site/download/
 site/appcast.xml
 .dev.vars
 .env
+.env.*
 *.pem
 *.p12
 *.keychain-db

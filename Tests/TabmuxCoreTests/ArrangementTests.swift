@@ -74,9 +74,6 @@ private let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
     #expect(swapped == a.widths)
     let three = widths(1, 9, 3)
     #expect(three.allSatisfy { abs($0 - 1 / 3) < 0.001 })
-    r.forgetWidths()
-    let fresh = widths(1, 2)
-    #expect(fresh == [0.5, 0.5])
 }
 
 @Test func layoutShortcuts() {

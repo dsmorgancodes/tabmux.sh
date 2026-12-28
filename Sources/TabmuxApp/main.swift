@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var tap = KeyTap(shortcuts: settings.shortcuts) { [weak self] action in
         guard let self, self.isOn else { return }
         self.controller.perform(action)
-        if case .toggleLayout(let layout) = action { self.settings.toggle(layout) }
+        if case .toggleLayout(let layout) = action { self.settings.toggle(layout, on: self.controller.currentDesktop) }
     }
     private var item: NSStatusItem?
     private let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = windowMenu()
 
         settings.onChange = { [weak self] in self?.tap.use($0) }
-        settings.onLayout = { [weak self] in self?.applyLayout($0) }
+        settings.onLayout = { [weak self] in self?.applyLayouts() }
         settings.onRecording = { [weak self] recording in
             guard let self else { return }
             controller.endSwitching()
@@ -75,12 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         unlocked = welcome.canUse
         if !running, isAllowed, unlocked, tap.start() {
             running = true
-            applyLayout(settings.layout)
+            applyLayouts()
         } else if running, unlocked != wasUnlocked {
             // The trial ended, or a key was entered after it did.
             controller.endSwitching()
             tap.setEnabled(isOn)
-            applyLayout(settings.layout)
+            applyLayouts()
             if !unlocked { welcomeWindow.show() }
         }
         status.title = statusText
@@ -127,11 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return main
     }
 
-    private func applyLayout(_ layout: Layout) {
+    private func applyLayouts() {
         // Without permission, or while paused, the choice is saved and used later.
         controller.isActive = isOn
         controller.firstOnRight = settings.firstOnRight
-        controller.setLayout(isOn ? layout : .off)
+        controller.setLayouts(isOn ? settings.layouts : LayoutChoices())
     }
 
     @objc private func showSettings() {
@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pause.title = paused ? "Resume" : "Pause"
         controller.endSwitching()
         tap.setEnabled(isOn)
-        applyLayout(settings.layout)
+        applyLayouts()
         tick()
     }
 }

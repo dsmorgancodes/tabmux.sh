@@ -23,18 +23,20 @@ the menu bar and choose Settings, or open tabmux again while it is running.
 | Shift-Command 2, 3, 4 | Split the screen evenly between that many windows |
 | The same split again | Bring in the next group of windows |
 | Option-Shift + and - | Make the current window wider or narrower; the others fill the rest |
-| Option-Shift E | Keep the desktop filled evenly, on or off |
+| Option-Shift E | Keep this desktop filled evenly, on or off |
 | Option-Shift H | Keep window 1 on half, with the rest stacked in the other half, on or off |
 
 - Even filling puts up to three windows side by side, or four on a very wide screen.
   With more, they form a grid.
-- A layout stays on for every desktop, and after a restart, until you turn it off. It
-  rearranges when windows open, close or move to another desktop, not when you drag one.
+- Splits, layouts and resizing only touch the desktop you're on. Each monitor has its own.
+- A layout stays on for its desktop, and after a restart, until you turn it off. Settings
+  can turn one on for every desktop. It rearranges when windows open, close or move to
+  another desktop, not when you drag one.
 - Windows that cannot be resized are left out of layouts.
 - In half and stack, window 1 is on the right. Settings can put it on the left.
 - In half and stack, making a stacked window wider widens the whole stack.
 - Slots hold windows, not apps. New windows go to the end.
-- Slots cover the windows you can see on the current desktop.
+- Slots cover the windows you can see, across all your monitors.
 - The order is forgotten when tabmux quits.
 - With the defaults, Command 1–9 no longer switches tabs in browsers and terminals.
 - Shift-Command 3 and 4 no longer take screenshots. Shift-Command 5 still does.
@@ -102,6 +104,11 @@ a new clone:
 ```bash
 git config core.hooksPath scripts/hooks
 ```
+
+## Support
+
+Email [support@nerdypros.com](mailto:support@nerdypros.com?subject=TabMux%20Support), or report a
+bug in [Issues](https://github.com/dsmorgancodes/tabmux.sh/issues).
 
 ## Code
 

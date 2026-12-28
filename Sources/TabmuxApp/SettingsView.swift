@@ -17,15 +17,15 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Picker(selection: Binding(get: { model.layout }, set: model.setLayout)) {
+                Picker(selection: Binding(get: { model.layouts.everywhere }, set: model.setLayoutEverywhere)) {
                     Text("Off").tag(Layout.off)
                     Text("Evenly").tag(Layout.even)
                     Text("Half and stack").tag(Layout.halfAndStack)
                 } label: {
-                    Text("Keep the desktop filled")
+                    Text("Keep every desktop filled")
                     Text(layoutDetail)
                 }
-                if model.layout == .halfAndStack {
+                if model.layouts.everywhere == .halfAndStack || model.layouts.byDesktop.values.contains(.halfAndStack) {
                     Picker("Window 1 goes on the", selection: Binding(get: { model.firstOnRight }, set: model.setFirstOnRight)) {
                         Text("Left").tag(false)
                         Text("Right").tag(true)
@@ -37,6 +37,9 @@ struct SettingsView: View {
                 row(.shrink)
             } header: {
                 Text("Layout")
+            } footer: {
+                Text("These shortcuts change only the desktop you're on. The menu above sets every desktop.")
+                    .foregroundStyle(.secondary)
             }
             Section("Windows") {
                 row(.switchWindows)
@@ -66,7 +69,7 @@ struct SettingsView: View {
     }
 
     private var layoutDetail: String {
-        switch model.layout {
+        switch model.layouts.everywhere {
         case .off: "Windows stay where you put them."
         case .even: "Every window gets an equal share."
         case .halfAndStack: "Window 1 gets half. The rest are stacked in the other half."

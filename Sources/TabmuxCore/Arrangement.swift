@@ -98,10 +98,6 @@ public struct Arranger {
         kept[latest] = arrangement
     }
 
-    public mutating func forgetWidths() {
-        kept = [:]
-    }
-
     public mutating func forgetClosed(existing: Set<CGWindowID>) {
         kept = kept.filter { $0.key.isSubset(of: existing) }
     }

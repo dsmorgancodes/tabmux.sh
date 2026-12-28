@@ -8,6 +8,8 @@
 // Settings: PAYMENT_LINK_URL and PAYMENT_LINK_ID in wrangler.jsonc.
 // Secrets:  STRIPE_KEY (restricted: read Checkout Sessions) and LICENSE_KEY.
 
+const support = '<a href="mailto:support@nerdypros.com?subject=TabMux%20Support">support@nerdypros.com</a>';
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -44,7 +46,9 @@ async function thanks(url, env) {
   if (!env.PAYMENT_LINK_ID || session.payment_link !== env.PAYMENT_LINK_ID) {
     return page("Payment not found", "<p>That payment wasn’t for tabmux.</p>", 404);
   }
-  if (session.payment_status !== "paid") {
+  // An order that a coupon brings to $0 is complete, but Stripe may not call it "paid".
+  const free = session.status === "complete" && session.payment_status === "no_payment_required";
+  if (session.payment_status !== "paid" && !free) {
     return page("Payment not finished", "<p>Your payment hasn’t gone through yet. Reload this page once it has.</p>", 402);
   }
   const key = await licenseKey(id, env.LICENSE_KEY);
@@ -86,7 +90,7 @@ function page(title, body, status = 200) {
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="message">
-<main><h1>${title}</h1>${body}<p><a href="/">tabmux home page</a></p></main>
+<main><h1>${title}</h1>${body}<p>Need help? Email ${support}.</p><p><a href="/">tabmux home page</a></p></main>
 </body>
 </html>`, {
     status,
