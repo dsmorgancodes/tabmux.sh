@@ -9,14 +9,48 @@ final class WelcomeModel: ObservableObject {
     @Published var keyIsWrong = false
     @Published private(set) var opensAtLogin = SMAppService.mainApp.status == .enabled
 
+    /// Days left in the trial, counting today. Nil before it starts.
+    @Published private(set) var daysLeft: Int?
+
+    /// True with a license or during the trial.
+    var canUse: Bool { license != nil || (daysLeft ?? 0) > 0 }
+
     private let store: UserDefaults
     private let publicKey: String
+    private let trialStore: TrialStore
+    private var trial: Trial?
     private static let key = "license"
 
-    init(store: UserDefaults = .standard, publicKey: String = Bundle.main.licensePublicKey) {
+    init(
+        store: UserDefaults = .standard, publicKey: String = Bundle.main.licensePublicKey,
+        trialFile: URL = TrialStore.standardFile
+    ) {
         self.store = store
+        trialStore = TrialStore(store: store, file: trialFile)
+        trial = trialStore.load()
         self.publicKey = publicKey
         license = store.string(forKey: Self.key).flatMap { License(key: $0, publicKey: publicKey) }
+        checkTrial()
+    }
+
+    func startTrial() {
+        guard trial == nil else { return }
+        let new = Trial(started: Date())
+        trial = new
+        trialStore.save(new)
+        checkTrial()
+    }
+
+    /// Runs often, so it only saves once an hour.
+    func checkTrial(at now: Date = Date()) {
+        guard var current = trial else { return }
+        if now.timeIntervalSince(current.latest) > 3600 {
+            current.see(now)
+            trial = current
+            trialStore.save(current)
+        }
+        let left = current.daysLeft(at: now)
+        if left != daysLeft { daysLeft = left }
     }
 
     func unlock(with key: String) {
@@ -53,9 +87,9 @@ struct WelcomeView: View {
                     Text("Like tmux, for your whole Mac.").foregroundStyle(.secondary)
                 }
             }
-            step(1, "Unlock tabmux", done: model.license != nil) { unlock }
+            step(1, firstTitle, done: model.canUse) { unlock }
             step(2, "Let tabmux move your windows", done: model.hasPermission) { permission }
-            if model.license != nil, model.hasPermission {
+            if model.canUse, model.hasPermission {
                 step(3, "You're ready", done: true) { ready }
             }
         }
@@ -77,10 +111,29 @@ struct WelcomeView: View {
         }
     }
 
+    private var firstTitle: String {
+        if model.license != nil { return "tabmux is unlocked" }
+        switch model.daysLeft {
+        case nil: return "Try tabmux free for 14 days"
+        case 0: return "Your free trial has ended"
+        case 1: return "Last day of your free trial"
+        case let days?: return "\(days) days left in your free trial"
+        }
+    }
+
     @ViewBuilder private var unlock: some View {
         if model.license == nil {
-            Text("tabmux costs $5, once. Every future update is included.")
-            Button("Buy tabmux for $5") { NSWorkspace.shared.open(URL(string: "https://tabmux.sh/buy")!) }
+            switch model.daysLeft {
+            case nil: Text("Every feature is included. After that, tabmux costs $5, once, with every future update.")
+            case 0: Text("Keep using tabmux for $5, once. Every future update is included. Your shortcuts and layout are saved.")
+            default: Text("Every feature is included. Keep tabmux for $5, once, with every future update.")
+            }
+            HStack {
+                if model.daysLeft == nil {
+                    Button("Start Free Trial", action: model.startTrial).buttonStyle(.borderedProminent)
+                }
+                Button("Buy tabmux for $5") { NSWorkspace.shared.open(URL(string: "https://tabmux.sh/buy")!) }
+            }
             Text("Already paid? Paste your license key.").foregroundStyle(.secondary).padding(.top, 4)
             HStack {
                 TextField("License key", text: $key).onSubmit(submit)
@@ -106,7 +159,7 @@ struct WelcomeView: View {
 
     private var ready: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Tap ⌘ Tab to flip between two windows. Press ⌥ ⇧ E to fill your desktop evenly. Change any shortcut from “tabmux” in the menu bar.")
+            Text("Tap ⌘ Tab to flip between two windows. Press ⌥ ⇧ E to fill your desktop evenly. To change a shortcut, click the tabmux logo in the menu bar.")
             Toggle("Open tabmux when I log in", isOn: Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
             Button("Start using tabmux", action: close).keyboardShortcut(.defaultAction)
         }

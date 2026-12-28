@@ -7,7 +7,7 @@
   "compatibility_date": "2026-12-01",
   "main": "server/worker.js",
   // Both come from the payment link in Stripe. Empty means not on sale.
-  "vars": { "PAYMENT_LINK_URL": "", "PAYMENT_LINK_ID": "" },
+  "vars": { "PAYMENT_LINK_URL": "", "PAYMENT_LINK_ID": "plink_1UrOBVK3gRUD1EOAQdi95ikg" },
   "observability": { "enabled": true },
   "workers_dev": false,
   "routes": [{ "pattern": "tabmux.sh", "custom_domain": true }],

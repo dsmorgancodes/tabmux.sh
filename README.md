@@ -8,8 +8,8 @@ number, and split evenly from the keyboard. It takes the place of
 
 ## Shortcuts
 
-These are the defaults. To change or turn off any of them, choose Settings from "tabmux"
-in the menu bar, or open tabmux again while it is running.
+These are the defaults. To change or turn off any of them, click the tabmux logo in
+the menu bar and choose Settings, or open tabmux again while it is running.
 
 | Keys | What happens |
 |---|---|
@@ -116,5 +116,5 @@ git config core.hooksPath scripts/hooks
 
 ## License
 
-The code is public to read, but tabmux is not open source. Using it needs a $5 license, and
+The code is public to read, but tabmux is not open source. It is free to try for 14 days, then needs a $5 license, and
 sharing it or changed versions needs permission. See [LICENSE.md](LICENSE.md).

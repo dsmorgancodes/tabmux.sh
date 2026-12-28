@@ -15,21 +15,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         title: "Check for Updates…", action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: ""
     )
     private lazy var tap = KeyTap(shortcuts: settings.shortcuts) { [weak self] action in
-        guard let self, !self.paused else { return }
+        guard let self, self.isOn else { return }
         self.controller.perform(action)
         if case .toggleLayout(let layout) = action { self.settings.toggle(layout) }
     }
     private var item: NSStatusItem?
     private let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let pause = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
+    private let buy = NSMenuItem(title: "Buy or Unlock tabmux…", action: #selector(showWelcome), keyEquivalent: "")
     private var paused = false
+    /// True once macOS has let tabmux see the keyboard.
     private var running = false
+    /// False once the trial ends, until tabmux is unlocked.
+    private var unlocked = false
+    private var isOn: Bool { running && unlocked && !paused }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
         menu.autoenablesItems = false
         status.isEnabled = false
         pause.target = self
+        buy.target = self
         let open = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         open.target = self
         menu.addItem(status)
@@ -37,10 +43,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(open)
         update.target = updater
         menu.addItem(update)
+        menu.addItem(buy)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit tabmux", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "tabmux"
+        item.button?.image = menuBarIcon()
+        item.button?.imagePosition = .imageLeading
+        item.button?.toolTip = "tabmux"
         item.menu = menu
         self.item = item
         NSApp.mainMenu = windowMenu()
@@ -54,22 +63,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         tick()
-        if !running { welcomeWindow.show() }
+        if !running || !unlocked { welcomeWindow.show() }
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
     }
 
     private func tick() {
         let isAllowed = running || AXIsProcessTrusted()
         if welcome.hasPermission != isAllowed { welcome.hasPermission = isAllowed }
-        if !running, isAllowed, welcome.license != nil, tap.start() {
+        welcome.checkTrial()
+        let wasUnlocked = unlocked
+        unlocked = welcome.canUse
+        if !running, isAllowed, unlocked, tap.start() {
             running = true
             applyLayout(settings.layout)
+        } else if running, unlocked != wasUnlocked {
+            // The trial ended, or a key was entered after it did.
+            controller.endSwitching()
+            tap.setEnabled(isOn)
+            applyLayout(settings.layout)
+            if !unlocked { welcomeWindow.show() }
         }
-        status.title = welcome.license == nil ? "Locked: open Settings to unlock"
-            : !running ? "Waiting for Accessibility permission" : paused ? "Paused" : "Running"
-        pause.isEnabled = running
+        status.title = statusText
+        buy.isHidden = welcome.license != nil
+        pause.isEnabled = running && unlocked
         if settings.hasPermission != running { settings.hasPermission = running }
-        if running, !paused { controller.tick() }
+        if isOn { controller.tick() }
+    }
+
+    private var statusText: String {
+        if !unlocked { return welcome.daysLeft == nil ? "Not started yet" : "Free trial ended" }
+        if !running { return "Waiting for Accessibility permission" }
+        let state = paused ? "Paused" : "Running"
+        guard welcome.license == nil, let days = welcome.daysLeft else { return state }
+        return "\(state), \(days == 1 ? "last day" : "\(days) days left") of trial"
     }
 
     /// Opening tabmux again while it runs shows the settings.
@@ -103,20 +129,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyLayout(_ layout: Layout) {
         // Without permission, or while paused, the choice is saved and used later.
-        controller.isActive = running && !paused
+        controller.isActive = isOn
         controller.firstOnRight = settings.firstOnRight
-        controller.setLayout(running && !paused ? layout : .off)
+        controller.setLayout(isOn ? layout : .off)
     }
 
     @objc private func showSettings() {
-        if running { settingsWindow.show() } else { welcomeWindow.show() }
+        if running, unlocked { settingsWindow.show() } else { showWelcome() }
+    }
+
+    @objc private func showWelcome() {
+        welcomeWindow.show()
     }
 
     @objc private func togglePause() {
         paused.toggle()
         pause.title = paused ? "Resume" : "Pause"
         controller.endSwitching()
-        tap.setEnabled(!paused)
+        tap.setEnabled(isOn)
         applyLayout(settings.layout)
         tick()
     }
@@ -134,12 +164,12 @@ extension AppDelegate: SPUStandardUserDriverDelegate {
         _ handled: Bool, forUpdate found: SUAppcastItem, state: SPUUserUpdateState
     ) {
         guard !handled else { return }
-        item?.button?.title = "tabmux •"
+        item?.button?.title = "•"
         update.title = "Update to \(found.displayVersionString)…"
     }
 
     func standardUserDriverWillFinishUpdateSession() {
-        item?.button?.title = "tabmux"
+        item?.button?.title = ""
         update.title = "Check for Updates…"
     }
 }

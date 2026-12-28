@@ -9,22 +9,22 @@ it, check it for security problems, and build it to confirm that it matches the 
 app. On a site that hosts this code, you may also use the viewing and forking features its
 terms require.
 
-**2. Using tabmux.** To use tabmux beyond checking it as above, you need a license key from
-NerdyPros. One paid key covers one person, on every Mac that person uses, for this and
+**2. Using tabmux.** You may try the published app free for 14 days, with every feature. To
+use tabmux after that, you need a license key from NerdyPros. One paid key covers one person, on every Mac that person uses, for this and
 every future version of tabmux, with no further payment.
 
 **3. What needs written permission.** Without permission from NerdyPros you may not:
 
 - share, sell, publish or host tabmux, or a changed version of it, in any form;
 - use this code in another product;
-- remove, disable or work around the license key check; or
+- remove, disable or work around the trial limit or license key check; or
 - remove this license or any copyright notice, or use the tabmux or NerdyPros names or logos
   as your own.
 
 **4. Suggesting changes.** You may send changes to NerdyPros for tabmux, and make the copies
 needed to do that. By sending one you confirm that you may do so, and you give NerdyPros a
-permanent, worldwide, free right to use, change and license it as part of tabmux. NerdyPros
-decides what is included.
+permanent, worldwide, free right to use, change, share and license it under any terms,
+including an open source license later. NerdyPros decides what is included.
 
 **5. Other people's code.** Parts made by others, such as Sparkle, keep their own licenses.
 
