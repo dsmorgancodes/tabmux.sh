@@ -18,7 +18,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var tap = KeyTap(shortcuts: settings.shortcuts) { [weak self] action in
         guard let self, self.isOn else { return }
         self.controller.perform(action)
-        if case .toggleLayout(let layout) = action { self.settings.toggle(layout, on: self.controller.currentDesktop) }
     }
     private var item: NSStatusItem?
     private let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -36,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isOn: Bool { running && unlocked && !paused }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        controller.onToggle = { [weak self] layout, desktop in self?.settings.toggle(layout, on: desktop) }
         let menu = NSMenu()
         menu.autoenablesItems = false
         status.isEnabled = false

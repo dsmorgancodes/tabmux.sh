@@ -15,7 +15,7 @@ public struct WindowOrder {
 
     /// Visible windows on one screen, in slot order.
     public func visible(on screen: Screen, of screens: [Screen]) -> [CGWindowID] {
-        let ids = Set(shown.filter { screens.holding($0.frame) == screen }.map(\.id))
+        let ids = Set(shown.filter { screens.holding($0) == screen }.map(\.id))
         return all.filter(ids.contains)
     }
 
@@ -27,7 +27,9 @@ public struct WindowOrder {
         for window in now where !all.contains(window.id) {
             // Native tabs are separate windows, so switching tab swaps one window for
             // another in the same spot. Keep the pair together so the slot stays put.
-            if let match = vanished.firstIndex(where: { $0.pid == window.pid && $0.frame == window.frame }),
+            if let match = vanished.firstIndex(where: {
+                $0.pid == window.pid && $0.frame == window.frame && $0.spaces == window.spaces
+            }),
                let place = all.firstIndex(of: vanished[match].id) {
                 all.insert(window.id, at: place + 1)
                 vanished.remove(at: match)
