@@ -8,13 +8,19 @@
   "main": "server/worker.js",
   // Both come from the payment link in Stripe. Empty means not on sale.
   "vars": { "PAYMENT_LINK_URL": "https://buy.stripe.com/bJecN68Qh8w2bvy2kb93y00", "PAYMENT_LINK_ID": "plink_1UrOBVK3gRUD1EOAQdi95ikg" },
+  // Remembers which keys have been shown and emailed.
+  "d1_databases": [{ "binding": "DB", "database_name": "tabmux", "database_id": "79bbbe12-ed72-4200-9757-b787d0bd513e", "migrations_dir": "server/migrations" }],
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["keys@tabmux.sh"] }],
+  // Lost key requests from one address: 5 a minute.
+  "ratelimits": [{ "name": "LOOKUPS", "namespace_id": "4824", "simple": { "limit": 5, "period": 60 } }],
+  "triggers": { "crons": ["*/10 * * * *"] },
   "observability": { "enabled": true },
   "workers_dev": false,
   "routes": [{ "pattern": "tabmux.sh", "custom_domain": true }],
   "assets": {
     "directory": "./site",
     "binding": "ASSETS",
-    "run_worker_first": ["/buy", "/thanks"],
+    "run_worker_first": ["/buy", "/thanks", "/lost-key"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   }

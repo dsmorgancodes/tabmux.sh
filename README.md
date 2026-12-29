@@ -83,9 +83,11 @@ keychain as `tabmux-release-keychain`. **Back up both.**
 ### Payments
 
 Stripe sends people to `https://tabmux.sh/thanks?session_id={CHECKOUT_SESSION_ID}`, where
-`server/worker.js` checks the payment and shows a license key. It needs `PAYMENT_LINK_URL`
-and `PAYMENT_LINK_ID` in `wrangler.jsonc`, and two secrets: `STRIPE_KEY`, a restricted key
-that can only read Checkout Sessions, and `LICENSE_KEY`.
+`server/worker.js` checks the payment, shows the license key once, and emails it to the buyer
+with Cloudflare Email Sending. `/lost-key` emails it again, only to the address on the purchase.
+The worker needs `PAYMENT_LINK_URL` and `PAYMENT_LINK_ID` in `wrangler.jsonc`, and two secrets:
+`STRIPE_KEY`, a restricted key that can only read Checkout Sessions, and `LICENSE_KEY`.
+Its database records which purchases were shown and emailed, without names, addresses or keys.
 
 Secrets never go in this repository. Cloudflare keeps them, encrypted, and gives them to
 the server while it runs. Each command asks for the value or takes it from the keychain:

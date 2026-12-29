@@ -60,3 +60,6 @@ footer{flex-direction:column;align-items:flex-start;gap:24px}}
 .buy { display: inline-block; padding: .6rem 1.2rem; border-radius: 8px; background: var(--red); color: #fff; font-weight: 600; text-decoration: none; }
 .get summary { cursor: pointer; }
 .get > * + *, .message main > * + * { margin-top: 1rem; }
+.message form { display: grid; gap: .5rem; max-width: 24rem; }
+.message input { padding: .6rem .8rem; border: 1px solid var(--mute); border-radius: 8px; background: none; color: inherit; font: inherit; }
+.message button { justify-self: start; margin-top: .5rem; padding: .6rem 1.2rem; border: 0; border-radius: 8px; background: var(--red); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
