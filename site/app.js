@@ -36,3 +36,26 @@ addEventListener("keydown", (e) => {
   else if (n < 4) split(n);
 });
 draw();
+
+// A GIF cannot be paused, so Pause shows a still picture in its place.
+for (const film of document.querySelectorAll(".film")) {
+  const button = film.querySelector("button");
+  const moving = [...film.querySelectorAll('[srcset$=".gif"], [src$=".gif"]')];
+  button.hidden = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  button.addEventListener("click", () => {
+    const pause = button.textContent === "Pause";
+    for (const image of moving) {
+      const name = image.localName === "img" ? "src" : "srcset";
+      image[name] = pause ? image[name].replace(".gif", ".jpg") : image[name].replace(".jpg", ".gif");
+    }
+    button.textContent = pause ? "Play" : "Pause";
+  });
+}
+
+const copy = document.querySelector(".copy button");
+copy.hidden = !navigator.clipboard;
+copy.addEventListener("click", async () => {
+  await navigator.clipboard.writeText(document.querySelector(".copy pre").textContent);
+  copy.textContent = "Copied";
+  setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+});

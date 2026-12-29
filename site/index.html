@@ -3,13 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>tabmux: like tmux, for your whole Mac</title>
-<meta name="description" content="Numbered windows, a last-window flip and even panes, for every app on your Mac.">
+<title>tabmux: stop digging for the right Mac window</title>
+<meta name="description" content="tabmux numbers your Mac windows and arranges them evenly, all from the keyboard. Free for 14 days, then $5 once.">
 <link rel="canonical" href="https://tabmux.sh/">
-<meta property="og:title" content="tabmux: like tmux, for your whole Mac">
-<meta property="og:description" content="Numbered windows, a last-window flip and even panes, for every app on your Mac.">
+<meta property="og:title" content="Stop digging for the right window">
+<meta property="og:description" content="tabmux numbers your Mac windows and arranges them evenly, all from the keyboard.">
 <meta property="og:url" content="https://tabmux.sh/">
 <meta property="og:type" content="website">
+<meta property="og:image" content="https://tabmux.sh/media/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="tabmux: like tmux, for your whole Mac. Three windows split evenly.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
@@ -18,47 +23,103 @@
 <div class="wrap">
 <header>
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="40" height="40">tabmux</a>
-  <a class="np" href="https://nerdypros.com">by <img src="/nerdypros.svg" alt="" width="28" height="28">NerdyPros</a>
+  <nav><a class="np" href="https://nerdypros.com">by <img src="/nerdypros.svg" alt="" width="28" height="28">NerdyPros</a><a class="buy" href="#get">Try it free</a></nav>
 </header>
 <main>
-<div class="hero">
+<div class="pitch">
+  <h1>Stop digging for the right window.</h1>
+  <p class="lead"><kbd>⌘</kbd> <kbd>Tab</kbd> takes you to an app, then leaves you to hunt for the window. tabmux gives each open window a number. Press it, and you’re there.</p>
+  <p class="go"><a class="buy" href="#get">Try tabmux free for 14 days</a> <span>Then $5, once. No subscription.</span></p>
+</div>
+<div class="film">
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 760px)" srcset="/media/find-tall.jpg" width="750" height="938">
+  <source media="(prefers-reduced-motion: reduce)" srcset="/media/find.jpg" width="1200" height="675">
+  <source media="(max-width: 760px)" srcset="/media/find-tall.gif" width="750" height="938">
+  <img src="/media/find.gif" width="1200" height="675" alt="Finding one window. Without tabmux it takes five key presses. With tabmux you press Command 4 and you are there.">
+</picture>
+<button type="button" hidden>Pause</button>
+</div>
+
+<section class="case">
+  <div class="why"><h2>Three windows side by side shouldn’t take six drags.</h2>
+  <p>And after all that, they still aren’t even. Press <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>3</kbd> and three windows share the screen equally. Press it again for the next three. Use <kbd>2</kbd> for halves, or <kbd>4</kbd> on a wide screen.</p></div>
+  <div class="film">
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 760px)" srcset="/media/arrange-tall.jpg" width="750" height="938">
+  <source media="(prefers-reduced-motion: reduce)" srcset="/media/arrange.jpg" width="1200" height="675">
+  <source media="(max-width: 760px)" srcset="/media/arrange-tall.gif" width="750" height="938">
+  <img src="/media/arrange.gif" width="1200" height="675" alt="Putting three windows side by side. By hand it takes six drags. With tabmux, one shortcut makes three equal columns." loading="lazy">
+</picture>
+<button type="button" hidden>Pause</button>
+</div>
+</section>
+
+<section class="case">
+  <div class="why"><h2>Close a window, and the gap closes too.</h2>
+  <p>Usually it leaves a hole, and you drag the others over to cover it. Turn on filling once with <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>E</kbd>, and your windows rearrange themselves whenever one opens or closes.</p></div>
+  <div class="film">
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 760px)" srcset="/media/fill-tall.jpg" width="750" height="938">
+  <source media="(prefers-reduced-motion: reduce)" srcset="/media/fill.jpg" width="1200" height="675">
+  <source media="(max-width: 760px)" srcset="/media/fill-tall.gif" width="750" height="938">
+  <img src="/media/fill.gif" width="1200" height="675" alt="Closing a window. By hand it leaves a hole that takes two drags to fill. With tabmux the other windows fill it." loading="lazy">
+</picture>
+<button type="button" hidden>Pause</button>
+</div>
+</section>
+
+<section class="side">
+  <h2>The rest of your day, without the mouse</h2>
+  <dl class="more">
+    <div><dt>Flip between your last two windows</dt><dd><kbd>⌘</kbd> <kbd>Tab</kbd></dd></div>
+    <div><dt>Choose which window gets which number</dt><dd><kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>9</kbd></dd></div>
+    <div><dt>Give one window half the screen and stack the rest</dt><dd><kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>H</kbd></dd></div>
+    <div><dt>Make one window wider while the others make room</dt><dd><kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>+</kbd></dd></div>
+  </dl>
+  <p class="after">Every monitor and every desktop keeps its own layout. You can change any shortcut, or turn it off, in Settings.</p>
+</section>
+
+<section class="tmux">
   <div class="logo">
     <button type="button" class="live" data-n="1" aria-label="Split the tabmux logo into windows"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M20 14v35M12 26h16q7 0 7 7v16M35 33q0-7 7-7h1q7 0 7 7v16"/></svg><i>1</i><i>2</i><i>3</i><i>4</i></button>
     <p class="hint"><span class="wide">Click the logo to split it. Press 1 to 4 to switch.</span><span class="slim">Tap the logo to split it.</span></p>
   </div>
   <div>
-    <h1>If you know tmux, you know tabmux.</h1>
-    <p class="lead">Numbered windows, a last-window flip and even panes, for every app on your Mac.</p>
-  </div>
-</div>
-<section class="moves">
-<h2>Same moves, no prefix key</h2>
-<p>tmux keeps terminal windows in a numbered list and splits them into panes. tabmux does the same with your Mac windows.</p>
-<table><thead><tr><th scope="col">What you want</th><th scope="col">tmux</th><th scope="col">tabmux</th></tr></thead><tbody>
+    <h2>If you know tmux, you know tabmux.</h2>
+    <p>tmux keeps terminal windows in a numbered list and splits them into panes. tabmux does the same with your Mac windows, with no prefix key. Never used tmux? You don’t need to.</p>
+    <table><thead><tr><th scope="col">What you want</th><th scope="col">tmux</th><th scope="col">tabmux</th></tr></thead><tbody>
 <tr><th scope="row">Go to window 1</th><td><kbd>⌃ b</kbd> <kbd>1</kbd></td><td><kbd>⌘</kbd> <kbd>1</kbd></td></tr>
 <tr><th scope="row">Go to the last window</th><td><kbd>⌃ b</kbd> <kbd>l</kbd></td><td><kbd>⌘</kbd> <kbd>Tab</kbd></td></tr>
 <tr><th scope="row">Even panes, side by side</th><td><kbd>⌃ b</kbd> <kbd>⌥ 1</kbd></td><td><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>2</kbd></td></tr></tbody></table>
+  </div>
 </section>
-<section>
-<div class="row"><div class="icon" aria-hidden="true"><i>1</i><i class=a>2</i><i>3</i></div><div><h2>Every window has a number</h2><p>Make your editor 1 and your browser 2. They keep those numbers until you move them, close them or quit tabmux.</p><p><kbd>⌘</kbd> <kbd>1</kbd> to <kbd>9</kbd></p></div></div>
-<div class="row"><div class="icon" aria-hidden="true"><i>1</i><i class=a>2</i></div><div><h2>Flip to the last one</h2><p>One tap takes you back to the window you just left. Another tap returns you.</p><p><kbd>⌘</kbd> <kbd>Tab</kbd></p></div></div>
-<div class="row"><div class="icon" aria-hidden="true"><i class=a></i><i></i><i></i><i></i></div><div><h2>Split into even panes</h2><p>Two, three or four windows in equal shares. Press again for the next group.</p><p><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>2</kbd> to <kbd>4</kbd></p></div></div>
-</section>
-<section class="new">
-<h2>Never used tmux?</h2>
-<p>You don’t need to. Number your windows, press the number, and you are there.</p>
-</section>
-<section class="get" id="get">
-<h2>Get tabmux</h2>
-<p>Try every feature free for 14 days. Then it’s $5, once, with every future update included. It needs macOS 14 or later.</p>
-<p>Paste this into Terminal to install it:</p>
-<pre>curl -fsSL https://tabmux.sh/install | sh</pre>
-<p><a class="buy" href="/buy">Buy tabmux for $5</a></p>
-<p><a href="/lost-key">Lost your key?</a></p>
-<details><summary>Download it instead</summary>
+
+<section class="side get" id="get">
+  <h2>Free for 14 days. Then $5, once.</h2>
+  <ul>
+    <li>The trial has every feature, and needs no card or account</li>
+    <li>One payment covers every future update</li>
+    <li>One key works on every Mac you use</li>
+  </ul>
+  <p>To install tabmux, paste this into Terminal:</p>
+  <div class="copy"><pre>curl -fsSL https://tabmux.sh/install | sh</pre><button type="button" hidden>Copy</button></div>
+  <p class="go"><a class="buy" href="/buy">Buy tabmux for $5</a> <span>It needs macOS 14 or later.</span></p>
+  <details><summary>Download it instead</summary>
 <ol><li><a href="/download/tabmux.zip">Download tabmux</a>, open the file, and move tabmux to your Applications folder.</li>
 <li>Open tabmux. macOS will say it can’t check the app, because we don’t distribute through Apple.</li>
 <li>Go to System Settings, then Privacy &amp; Security, scroll down, and click Open Anyway.</li></ol></details>
+  <p><a href="/lost-key">Lost your key?</a></p>
+</section>
+
+<section class="side ask">
+  <h2>Before you install</h2>
+  <details><summary>Will it take over shortcuts I already use?</summary><p>Some. With the defaults, <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>9</kbd> goes to windows instead of browser tabs, and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>3</kbd> and <kbd>4</kbd> split the screen instead of taking screenshots. <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>5</kbd> still takes them. You can change or turn off any shortcut in Settings.</p></details>
+  <details><summary>Why does it ask for Accessibility permission?</summary><p>macOS requires it for any app that moves other apps’ windows. tabmux doesn’t record what you type.</p></details>
+  <details><summary>Does it send anything about me?</summary><p>No. There is no account and no tracking. tabmux goes online only to check for updates.</p></details>
+  <details><summary>Which windows get a number?</summary><p>Every window on the desktops you’re looking at, across all your monitors. The first nine have a shortcut, and <kbd>⌘</kbd> <kbd>Tab</kbd> lists them all.</p></details>
+  <details><summary>What happens after 14 days?</summary><p>The shortcuts stop until you unlock tabmux with a key. Your settings are kept.</p></details>
+  <details><summary>Can I read the code?</summary><p>Yes, <a href="https://github.com/dsmorgancodes/tabmux.sh">it’s on GitHub</a> for anyone to check. It is source-available, not open source.</p></details>
 </section>
 </main>
 <footer>
