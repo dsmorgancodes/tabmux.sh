@@ -1,7 +1,7 @@
 // node --test Tests/server
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, afterEach, test } from "node:test";
 import worker from "../../server/worker.js";
@@ -21,15 +21,20 @@ let sent, stripeCalls;
 // The parts of Cloudflare's database that the worker uses, on SQLite.
 function database() {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../../server/migrations/0001_orders.sql", import.meta.url), "utf8"));
+  const migrations = new URL("../../server/migrations/", import.meta.url);
+  for (const file of readdirSync(migrations).sort()) sqlite.exec(readFileSync(new URL(file, migrations), "utf8"));
   const prepare = (sql) => ({
-    bind: (...values) => ({ run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) } }) }),
+    bind: (...values) => ({
+      run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) } }),
+      first: async (column) => sqlite.prepare(sql).get(...values)?.[column] ?? null,
+    }),
   });
   return { sqlite, prepare, batch: async (list) => { const out = []; for (const one of list) out.push(await one.run()); return out; } };
 }
 
 beforeEach(() => {
   sent = [];
+  background = [];
   console.error = () => {};
   env.DB = database();
   env.EMAIL = { send: async (message) => { sent.push(message); } };
@@ -37,7 +42,9 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.fetch = realFetch; console.error = realError; });
 
-const get = (path, settings = env) => worker.fetch(new Request(`https://tabmux.sh${path}`), settings);
+let background;
+const context = { waitUntil: (work) => background.push(work) };
+const get = (path, settings = env) => worker.fetch(new Request(`https://tabmux.sh${path}`), settings, context);
 const stripe = (session, status = 200) => { globalThis.fetch = async () => Response.json(session, { status }); };
 const id = "cs_test_abcdefghijkl";
 const link = `/thanks?session_id=${id}`;
@@ -95,7 +102,7 @@ test("two people opening the page together get one key between them", async () =
 
 test("only opening the page uses up the showing", async () => {
   stripe(paid);
-  assert.equal((await worker.fetch(new Request(`https://tabmux.sh${link}`, { method: "HEAD" }), env)).status, 405);
+  assert.equal((await worker.fetch(new Request(`https://tabmux.sh${link}`, { method: "HEAD" }), env, context)).status, 405);
   assert.ok(keyIn(await (await get(link)).text()));
 });
 
@@ -111,6 +118,59 @@ test("if email is down the key still shows, and the timer emails it later", asyn
   await worker.scheduled({}, env);
   assert.equal(sent.length, 1);
   assert.equal(keyIn(sent[0].text), keyIn(text));
+});
+
+test("closing the page does not cancel the email", async () => {
+  stripe(paid);
+  await get(link);
+  assert.equal(background.length, 1);
+});
+
+test("an email that was cut off is sent by the timer", async () => {
+  stripe(paid);
+  const working = env.EMAIL;
+  let started;
+  const sending = new Promise((resolve) => { started = resolve; });
+  env.EMAIL = { send: () => { started(); return new Promise(() => {}); } };
+  get(link);
+  await sending;
+  env.EMAIL = working;
+  const reload = await (await get(link)).text();
+  assert.ok(keyIn(reload) && !reload.includes("also emailed"));
+  stripeList([paid]);
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 0, "still being sent");
+  env.DB.sqlite.exec("UPDATE orders SET emailing_at = emailing_at - 301000");
+  await worker.scheduled({}, env);
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 1);
+});
+
+test("if email and the database both fail, the email is still sent later", async () => {
+  stripe(paid);
+  const { EMAIL, DB } = env;
+  env.EMAIL = { send: async () => { env.DB = { ...DB, prepare: (sql) => {
+    if (/emailing_at = NULL/.test(sql)) return { bind: () => ({ run: async () => { throw new Error("down"); } }) };
+    return DB.prepare(sql);
+  } }; throw new Error("down"); } };
+  assert.ok(keyIn(await (await get(link)).text()));
+  Object.assign(env, { EMAIL, DB });
+  DB.sqlite.exec("UPDATE orders SET emailing_at = emailing_at - 301000");
+  stripeList([paid]);
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 1);
+});
+
+test("the timer looks back far enough for slow bank payments", async () => {
+  stripeList([]);
+  await worker.scheduled({}, env);
+  assert.ok(Date.now() / 1000 - Number(stripeCalls[0].get("created[gte]")) > 14 * 24 * 60 * 60);
+});
+
+test("capitals in the address do not matter", async () => {
+  stripeList([paid]);
+  await askFor("buyer@example.com");
+  assert.deepEqual(sent.map((m) => m.to), ["Buyer@Example.com"]);
 });
 
 test("the timer emails every new buyer once, and nobody else", async () => {

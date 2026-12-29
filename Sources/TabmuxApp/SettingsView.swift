@@ -3,6 +3,7 @@ import TabmuxCore
 
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
+    @ObservedObject var login: LoginItem
 
     var body: some View {
         Form {
@@ -15,6 +16,9 @@ struct SettingsView: View {
                         Text("Turn on tabmux under Accessibility. Shortcuts can't work or be changed until then.")
                     }
                 }
+            }
+            Section {
+                Toggle("Open tabmux when I log in", isOn: Binding(get: { login.isOn }, set: login.set))
             }
             Section {
                 Picker(selection: Binding(get: { model.layouts.everywhere }, set: model.setLayoutEverywhere)) {
@@ -124,26 +128,29 @@ struct SettingsView: View {
 
 final class SettingsWindow: NSObject, NSWindowDelegate {
     private let model: SettingsModel
+    private let login: LoginItem
     private lazy var window: NSWindow = {
-        let content = NSHostingController(rootView: SettingsView(model: model))
+        let content = NSHostingController(rootView: SettingsView(model: model, login: login))
         content.sizingOptions = [.minSize, .maxSize]
         let window = NSWindow(contentViewController: content)
         window.title = "tabmux Settings"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         // Everything fits on most screens; on a small one the list scrolls.
         let room = (NSScreen.main?.visibleFrame.height ?? 800) - 60
-        window.setContentSize(NSSize(width: 640, height: min(880, room)))
+        window.setContentSize(NSSize(width: 640, height: min(940, room)))
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
         return window
     }()
 
-    init(model: SettingsModel) {
+    init(model: SettingsModel, login: LoginItem) {
         self.model = model
+        self.login = login
     }
 
     func show() {
+        login.refresh()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

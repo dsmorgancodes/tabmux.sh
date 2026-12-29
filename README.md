@@ -9,7 +9,8 @@ number, and split evenly from the keyboard. It takes the place of
 ## Shortcuts
 
 These are the defaults. To change or turn off any of them, click the tabmux logo in
-the menu bar and choose Settings, or open tabmux again while it is running.
+the menu bar and choose Settings, or open tabmux again while it is running. The letters
+and signs are for a US keyboard; Settings shows the keys on yours.
 
 | Keys | What happens |
 |---|---|
@@ -47,24 +48,28 @@ macOS does this itself. In System Settings, open Keyboard > Keyboard Shortcuts >
 Mission Control > Mission Control, turn on "Switch to Desktop 1" and the rest, and set
 each one to Option and its number.
 
-## Run it from source
+## Build it
 
-Needs macOS 14 or later and Swift 6. Quit Amethyst first, or both will move your windows.
+Needs macOS 14 or later and Swift 6. `swift build` and `swift test` work for anyone.
+[LICENSE.md](LICENSE.md) says what you may build tabmux for.
+
+On the Mac with the release keys (below), quit Amethyst and run:
 
 ```bash
 ./scripts/update.sh
 ```
 
-This builds tabmux, signs it with the release certificate and restarts it. It needs the
-release keys (below), and gives this Mac a free license key.
+This builds tabmux, signs it with the release certificate and restarts it.
 
 ## Release a new version
 
 1. Change the number in `VERSION`.
 2. Run `./scripts/release.sh`. It tests, builds for Apple and Intel Macs, signs, and
    prepares the download and update files in `site/`. Nothing goes live.
-3. Run `./scripts/release.sh --publish` to put it live. Every tabmux checks once a day and
-   offers the update.
+3. Commit, then run `./scripts/release.sh --publish` to put it live and tag it. Every
+   tabmux checks once a day and offers the update.
+
+Use the same command, without changing `VERSION`, when only the site or server changed.
 
 `./scripts/make-license.sh NAME` makes a free license key.
 

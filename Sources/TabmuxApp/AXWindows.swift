@@ -15,56 +15,78 @@ final class AXWindows {
     private struct Entry {
         let element: AXUIElement
         let pid: pid_t
-        let isStandard: Bool
         let isResizable: Bool
     }
 
     /// Called on the main thread when a window opens, closes, hides or gains focus.
     var onChange: () -> Void = {}
 
+    /// Every standard window found so far.
     private var known: [CGWindowID: Entry] = [:]
-    /// Windows Accessibility has not reported, and since when. New windows can be late.
-    private var missing: [CGWindowID: Date] = [:]
+    /// Windows on screen that Accessibility does not call standard, and since when. New windows can be late.
+    private var unconfirmed: [CGWindowID: Date] = [:]
     private static let patience: TimeInterval = 5
+    /// Apps too busy to answer. Each wait is longer, because asking holds up tabmux.
+    private var slow: [pid_t: (retry: Date, wait: TimeInterval)] = [:]
 
     private var observers: [pid_t: AXObserver] = [:]
     private var queues: [pid_t: DispatchQueue] = [:]
     private let lock = NSLock()
     /// Where each window should go next. A newer place replaces one not yet carried out.
-    private var targets: [CGWindowID: CGRect] = [:]
+    private var targets: [CGWindowID: (frame: CGRect, area: CGRect)] = [:]
 
     /// Keeps real windows and drops palettes, popovers and other helpers.
     func standard(among windows: [Window], existing: Set<CGWindowID>) -> [Window] {
+        let shown = Set(windows.map(\.id))
         known = known.filter { existing.contains($0.key) }
-        missing = missing.filter { existing.contains($0.key) }
+        // macOS calls a minimized window a dialog, so ask again each time one comes back.
+        unconfirmed = unconfirmed.filter { shown.contains($0.key) }
 
         let now = Date()
         let unknown = windows.filter { window in
-            known[window.id] == nil && missing[window.id].map { now.timeIntervalSince($0) < Self.patience } ?? true
+            known[window.id] == nil
+                && now.timeIntervalSince(unconfirmed[window.id] ?? now) < Self.patience
+                && now >= (slow[window.pid]?.retry ?? now)
         }
         for pid in Set(unknown.map(\.pid)) where pid != getpid() {
-            watch(pid)
-            let elements: [AXUIElement] = attribute(kAXWindowsAttribute, of: app(pid)) ?? []
-            for element in elements {
-                guard let id = windowID(element), known[id] == nil else { continue }
-                AXUIElementSetMessagingTimeout(element, 0.3)
-                let subrole: String? = attribute(kAXSubroleAttribute, of: element)
-                var resizable: DarwinBoolean = false
-                AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &resizable)
-                known[id] = Entry(
-                    element: element, pid: pid,
-                    isStandard: subrole == kAXStandardWindowSubrole, isResizable: resizable.boolValue
-                )
-                if let observer = observers[pid] { add(kAXUIElementDestroyedNotification, of: element, to: observer) }
+            guard learnWindows(of: pid) else {
+                let wait = min((slow[pid]?.wait ?? 0.5) * 2, 8)
+                slow[pid] = (Date().addingTimeInterval(wait), wait)
+                continue
+            }
+            slow[pid] = nil
+            for window in unknown where window.pid == pid && known[window.id] == nil && unconfirmed[window.id] == nil {
+                unconfirmed[window.id] = now
             }
         }
-        for window in unknown where known[window.id] == nil && missing[window.id] == nil { missing[window.id] = now }
-        return windows.filter { known[$0.id]?.isStandard == true }
+        return windows.filter { known[$0.id] != nil }
+    }
+
+    /// Returns false when the app is too busy to answer, so that nothing is assumed about its windows.
+    private func learnWindows(of pid: pid_t) -> Bool {
+        let (elements, error): ([AXUIElement]?, AXError) = read(kAXWindowsAttribute, of: app(pid))
+        guard error != .cannotComplete else { return false }
+        watch(pid)
+        var answered = true
+        for element in elements ?? [] {
+            guard let id = windowID(element), known[id] == nil else { continue }
+            AXUIElementSetMessagingTimeout(element, 0.3)
+            let (subrole, error): (String?, AXError) = read(kAXSubroleAttribute, of: element)
+            guard error != .cannotComplete else { answered = false; continue }
+            guard subrole == kAXStandardWindowSubrole else { continue }
+            var resizable: DarwinBoolean = false
+            guard AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &resizable) != .cannotComplete
+            else { answered = false; continue }
+            known[id] = Entry(element: element, pid: pid, isResizable: resizable.boolValue)
+            if let observer = observers[pid] { add(kAXUIElementDestroyedNotification, of: element, to: observer) }
+        }
+        return answered
     }
 
     func forgetApp(_ pid: pid_t) {
         observers[pid] = nil
         queues[pid] = nil
+        slow[pid] = nil
     }
 
     func isResizable(_ id: CGWindowID) -> Bool {
@@ -75,8 +97,15 @@ final class AXWindows {
         known[id].flatMap { attribute("AXFullScreen", of: $0.element) } ?? false
     }
 
-    func title(_ id: CGWindowID) -> String {
-        known[id].flatMap { attribute(kAXTitleAttribute, of: $0.element) } ?? ""
+    /// After one window of an app fails to answer, the rest of that app's are skipped.
+    func titles(of ids: [CGWindowID]) -> [CGWindowID: String] {
+        var busy: Set<pid_t> = []
+        return ids.reduce(into: [:]) { titles, id in
+            guard let entry = known[id], !busy.contains(entry.pid) else { return }
+            let (title, error): (String?, AXError) = read(kAXTitleAttribute, of: entry.element)
+            if error == .cannotComplete { busy.insert(entry.pid) }
+            titles[id] = title ?? ""
+        }
     }
 
     func focus(_ id: CGWindowID) {
@@ -94,17 +123,19 @@ final class AXWindows {
         queue(entry.pid).async { AXUIElementPerformAction(entry.element, kAXRaiseAction as CFString) }
     }
 
-    func setFrame(_ frame: CGRect, of id: CGWindowID) {
+    /// A window that cannot get as small as `frame` is kept inside `area`, off the next monitor.
+    func setFrame(_ frame: CGRect, of id: CGWindowID, in area: CGRect) {
         guard let entry = known[id] else { return }
-        lock.withLock { targets[id] = frame }
+        lock.withLock { targets[id] = (frame, area) }
         let app = app(entry.pid)
         queue(entry.pid).async { [self] in
-            guard let frame = lock.withLock({ targets.removeValue(forKey: id) }) else { return }
+            guard let (frame, area) = lock.withLock({ targets.removeValue(forKey: id) }) else { return }
             // Chrome and similar apps animate every step while this is on, which is very slow.
             let enhanced = "AXEnhancedUserInterface"
             let wasEnhanced: Bool = attribute(enhanced, of: app) ?? false
             if wasEnhanced { AXUIElementSetAttributeValue(app, enhanced as CFString, kCFBooleanFalse) }
             place(entry.element, at: frame)
+            keep(entry.element, placedAt: frame, in: area)
             if wasEnhanced { AXUIElementSetAttributeValue(app, enhanced as CFString, kCFBooleanTrue) }
         }
     }
@@ -117,6 +148,34 @@ final class AXWindows {
         AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, extent)
         AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, position)
         AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, extent)
+    }
+
+    private func keep(_ element: AXUIElement, placedAt frame: CGRect, in area: CGRect) {
+        func isTooBig(_ size: CGSize) -> Bool { size.width > frame.width + 1 || size.height > frame.height + 1 }
+        guard let first = size(of: element), isTooBig(first) else { return }
+        // Some apps resize a moment later.
+        Thread.sleep(forTimeInterval: 0.05)
+        guard let size = size(of: element), isTooBig(size) else { return }
+        var origin = CGPoint(
+            x: max(area.minX, min(frame.minX, area.maxX - size.width)),
+            y: max(area.minY, min(frame.minY, area.maxY - size.height))
+        )
+        guard origin != frame.origin, let position = AXValueCreate(.cgPoint, &origin) else { return }
+        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, position)
+        // It was only slow if it fits after all, so put it back where it belongs.
+        Thread.sleep(forTimeInterval: 0.25)
+        origin = frame.origin
+        guard let last = self.size(of: element), !isTooBig(last), let wanted = AXValueCreate(.cgPoint, &origin) else { return }
+        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, wanted)
+    }
+
+    private func size(of element: AXUIElement) -> CGSize? {
+        var value: CFTypeRef?
+        var size = CGSize.zero
+        guard AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cgSize, &size) else { return nil }
+        return size
     }
 
     private func watch(_ pid: pid_t) {
@@ -161,8 +220,13 @@ final class AXWindows {
     }
 
     private func attribute<T>(_ name: String, of element: AXUIElement) -> T? {
+        read(name, of: element).0
+    }
+
+    /// The error is `.cannotComplete` when the app did not answer in time.
+    private func read<T>(_ name: String, of element: AXUIElement) -> (T?, AXError) {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
-        return value as? T
+        let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        return (error == .success ? value as? T : nil, error)
     }
 }

@@ -20,11 +20,18 @@ main() {
   codesign --verify --deep --strict -R="certificate leaf = H\"$certificate\"" "$work/tabmux.app" 2>/dev/null \
     || fail "The download isn't signed by tabmux, so it was not installed."
 
+  # The old copy is kept, and left running, until the new one is in place.
+  app="$folder/tabmux.app"
+  old="$folder/.tabmux-old-$$.app"
+  if [ -e "$app" ]; then mv "$app" "$old" || fail "The old tabmux in $folder could not be replaced."; fi
+  if ! mv "$work/tabmux.app" "$app"; then
+    [ ! -e "$old" ] || mv "$old" "$app"
+    fail "tabmux could not be installed in $folder."
+  fi
   if [ -z "${TABMUX_NO_OPEN:-}" ]; then pkill -x tabmux && sleep 1 || true; fi
-  rm -rf "$folder/tabmux.app"
-  mv "$work/tabmux.app" "$folder/tabmux.app"
+  rm -rf "$old" 2>/dev/null || true
   echo "Installed in $folder."
-  if [ -z "${TABMUX_NO_OPEN:-}" ]; then open "$folder/tabmux.app"; fi
+  if [ -z "${TABMUX_NO_OPEN:-}" ]; then open "$app"; fi
 }
 
 fail() {

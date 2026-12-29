@@ -1,4 +1,4 @@
-import CoreGraphics
+import ApplicationServices
 import Foundation
 import TabmuxCore
 
@@ -11,6 +11,7 @@ final class KeyTap {
     private var enabled = true
     private var recorder: ((Shortcut) -> Void)?
     private var port: CFMachPort?
+    private static let mask = CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.flagsChanged.rawValue)
     private let onAction: (Action) -> Void
 
     /// `onAction` is called on the main thread.
@@ -22,22 +23,45 @@ final class KeyTap {
 
     /// Returns false when macOS refuses, which means Accessibility is not granted.
     func start() -> Bool {
-        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.flagsChanged.rawValue)
         let callback: CGEventTapCallBack = { _, type, event, context in
             Unmanaged<KeyTap>.fromOpaque(context!).takeUnretainedValue().handle(type, event)
         }
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-            eventsOfInterest: mask, callback: callback,
+            eventsOfInterest: Self.mask, callback: callback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return false }
-        self.port = port
+        lock.withLock { self.port = port }
         let thread = Thread {
             CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
             CFRunLoopRun()
         }
         thread.qualityOfService = .userInteractive
         thread.start()
+        reset()
+        return true
+    }
+
+    /// Lets go of the keyboard. The thread ends by itself once the port is gone.
+    func stop() {
+        let old = lock.withLock {
+            defer { port = nil }
+            return port
+        }
+        guard let old else { return }
+        CGEvent.tapEnable(tap: old, enable: false)
+        CFMachPortInvalidate(old)
+    }
+
+    /// Asks macOS for a second tap and drops it at once. Removing tabmux from the Accessibility
+    /// list may not change what AXIsProcessTrusted says until tabmux restarts.
+    static func isAllowed() -> Bool {
+        let port = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
+            eventsOfInterest: mask, callback: { _, _, event, _ in Unmanaged.passUnretained(event) }, userInfo: nil
+        )
+        guard let port else { return false }
+        CFMachPortInvalidate(port)
         return true
     }
 
@@ -59,9 +83,9 @@ final class KeyTap {
     }
 
     private func reset() {
-        let recording = lock.withLock {
+        let (port, recording) = lock.withLock {
             keys = Keys(shortcuts)
-            return recorder != nil
+            return (self.port, recorder != nil)
         }
         if let port { CGEvent.tapEnable(tap: port, enable: enabled || recording) }
     }
@@ -77,7 +101,8 @@ final class KeyTap {
         let pass = Unmanaged.passUnretained(event)
         switch type {
         case .tapDisabledByTimeout:
-            if let port { CGEvent.tapEnable(tap: port, enable: true) }
+            // Without permission, turning it back on could hold up the keyboard.
+            if AXIsProcessTrusted(), let port = lock.withLock({ port }) { CGEvent.tapEnable(tap: port, enable: true) }
             return pass
         case .flagsChanged:
             if let action = lock.withLock({ keys.flagsChanged(event.flags) }) { send(action) }

@@ -16,11 +16,12 @@ final class Controller {
     /// Most recently used first.
     private var recent: [CGWindowID] = []
     private var selected: CGWindowID?
+    /// Read once each time the list opens, so a slow app cannot hold up every Tab.
+    private var titles: [CGWindowID: String] = [:]
     private var pendingShow: DispatchWorkItem?
 
     /// What a screen should be showing. A change means its windows need arranging again.
     private struct Goal: Equatable {
-        let desktop: String
         let layout: Layout
         let firstOnRight: Bool
         let ids: [CGWindowID]
@@ -32,8 +33,10 @@ final class Controller {
     private var arrangers: [String: Arranger] = [:]
     /// The last arrangement on each desktop, from a layout or a split.
     private var arrangements: [String: Arrangement] = [:]
-    private var reached: [CGDirectDisplayID: (goal: Goal, existing: Set<CGWindowID>)] = [:]
-    private var seen: [CGDirectDisplayID: (goal: Goal, since: Date)] = [:]
+    private var reached: [String: (goal: Goal, existing: Set<CGWindowID>)] = [:]
+    private var seen: [String: (goal: Goal, since: Date)] = [:]
+    /// The desktop each monitor showed at the last look.
+    private var showing: [CGDirectDisplayID: String] = [:]
     private var lastApplied = Date.distantPast
     private var moved: [CGWindowID: Date] = [:]
     private var looks: [DispatchWorkItem] = []
@@ -97,7 +100,7 @@ final class Controller {
         let old = layouts
         layouts = new
         arrangers = arrangers.filter { old[$0.key] == new[$0.key] }
-        reached = reached.filter { old[$0.value.goal.desktop] == new[$0.value.goal.desktop] }
+        reached = reached.filter { old[$0.key] == new[$0.key] }
         guard isActive else { return }
         refresh()
         fill(waitUntilSettled: false)
@@ -144,6 +147,7 @@ final class Controller {
         pendingShow?.cancel()
         pendingShow = nil
         selected = nil
+        titles = [:]
         panel.hide()
     }
 
@@ -209,7 +213,10 @@ final class Controller {
     /// Each further Tab moves through the slots.
     private func step(_ step: Int) {
         let isFirst = selected == nil
-        if isFirst { refresh() }
+        if isFirst {
+            refresh()
+            titles = [:]
+        }
         let ids = order.visible
         guard !ids.isEmpty else { return }
 
@@ -222,13 +229,14 @@ final class Controller {
             selected = step > 0 ? ids.first : ids.last
         }
 
+        // Also stops a list shown after renumbering from closing this one.
+        pendingShow?.cancel()
         if isFirst {
             // A quick flip should not flash the list.
             let work = DispatchWorkItem { [weak self] in self?.showPanel() }
             pendingShow = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         } else {
-            pendingShow?.cancel()
             showPanel()
         }
     }
@@ -236,8 +244,9 @@ final class Controller {
     private func showPanel() {
         let ids = order.visible
         guard let selected, let index = ids.firstIndex(of: selected) else { return }
+        if titles.isEmpty { titles = ax.titles(of: ids) }
         let rows = ids.enumerated().map { offset, id in
-            let title = ax.title(id)
+            let title = titles[id] ?? ""
             let app = windows[id]?.app ?? ""
             return "\(offset + 1)   \(app)" + (title.isEmpty || title == app ? "" : "  –  \(title)")
         }
@@ -258,33 +267,36 @@ final class Controller {
     private func fill(waitUntilSettled: Bool) {
         let screens = connectedScreens()
         for screen in screens {
-            let layout = layouts[screen.desktop]
+            let desktop = screen.desktop
+            if showing.updateValue(desktop, forKey: screen.id) != desktop {
+                // Windows opened while this desktop was out of sight are not opening now.
+                reached[desktop]?.existing = existing
+                seen[desktop] = nil
+            }
+            let layout = layouts[desktop]
             guard layout != .off else {
-                reached[screen.id] = nil
+                reached[desktop] = nil
                 continue
             }
             let ids = arrangeable(on: screen, of: screens)
-            let goal = Goal(
-                desktop: screen.desktop, layout: layout, firstOnRight: firstOnRight, ids: ids, area: screen.area
-            )
-            guard goal != reached[screen.id]?.goal else { continue }
-            if waitUntilSettled, !isOpenOrClose(goal, on: screen) {
+            let goal = Goal(layout: layout, firstOnRight: firstOnRight, ids: ids, area: screen.area)
+            guard goal != reached[desktop]?.goal else { continue }
+            if waitUntilSettled, !isOpenOrClose(goal, on: desktop) {
                 // Mid-way through changing desktop, macOS can report a mix of both.
-                if seen[screen.id]?.goal != goal { seen[screen.id] = (goal, Date()) }
-                guard let since = seen[screen.id]?.since, Date().timeIntervalSince(since) >= 0.2 else { continue }
+                if seen[desktop]?.goal != goal { seen[desktop] = (goal, Date()) }
+                guard let since = seen[desktop]?.since, Date().timeIntervalSince(since) >= 0.2 else { continue }
             }
-            reached[screen.id] = (goal, existing)
+            reached[desktop] = (goal, existing)
             guard !ids.isEmpty, !ids.contains(where: ax.isFullScreen) else { continue }
-            let arrangement = arrangers[screen.desktop, default: Arranger()]
+            let arrangement = arrangers[desktop, default: Arranger()]
                 .arrange(layout, ids: ids, maxColumns: screen.maxColumns)
             apply(arrangement, on: screen)
         }
     }
 
     /// True when windows were only opened or closed, which is safe to act on at once.
-    private func isOpenOrClose(_ goal: Goal, on screen: Screen) -> Bool {
-        guard let before = reached[screen.id], before.goal.desktop == goal.desktop,
-              before.goal.area == goal.area else { return false }
+    private func isOpenOrClose(_ goal: Goal, on desktop: String) -> Bool {
+        guard let before = reached[desktop], before.goal.area == goal.area else { return false }
         let opened = Set(goal.ids).subtracting(before.goal.ids)
         let closed = Set(before.goal.ids).subtracting(goal.ids)
         return opened.isDisjoint(with: before.existing) && closed.isDisjoint(with: existing)
@@ -307,7 +319,7 @@ final class Controller {
         let area = screen.area
         let width = min(max(frame.width + area.width * change, area.width * 0.1), area.width)
         let left = min(max(frame.midX - width / 2, area.minX), area.maxX - width)
-        ax.setFrame(CGRect(x: left.rounded(), y: frame.minY, width: width.rounded(), height: frame.height), of: id)
+        ax.setFrame(CGRect(x: left.rounded(), y: frame.minY, width: width.rounded(), height: frame.height), of: id, in: area)
     }
 
     /// False once you have moved a window out of its split. Allows for apps that round their size.
@@ -323,7 +335,7 @@ final class Controller {
         lastApplied = Date()
         for (id, frame) in frames(arrangement, on: screen) where windows[id]?.frame != frame || isMoving(id) {
             moved[id] = Date()
-            ax.setFrame(frame, of: id)
+            ax.setFrame(frame, of: id, in: screen.area)
         }
     }
 

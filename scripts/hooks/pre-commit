@@ -1,9 +1,12 @@
 #!/bin/sh
 # Refuses a commit that adds something that looks like a secret. Turn on in a new clone with:
 #   git config core.hooksPath scripts/hooks
-files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)\.(dev\.vars|env)|\.(pem|p12|key|keychain-db)$' || true)
-lines=$(git diff --cached -U0 | grep -E '^\+' \
-  | grep -cE '(sk|rk)_(live|test)_[A-Za-z0-9]{8}|whsec_[A-Za-z0-9]{8}|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' || true)
+export LC_ALL=C
+files=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)\.(dev\.vars|env)|\.(pem|p12|key|keychain-db)$' || true)
+# The last pattern is a 32-byte key, the form of the update and license keys.
+lines=$(git diff --cached --no-color --no-ext-diff --text -U0 | grep -aE '^\+' | sed 's/^+//' \
+  | grep -avE '^(UPDATE|LICENSE)_PUBLIC_KEY=' \
+  | grep -acE '(sk|rk)_(live|test)_[A-Za-z0-9]{8}|whsec_[A-Za-z0-9]{8}|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|AKIA[0-9A-Z]{16}|CLOUDFLARE_API_(TOKEN|KEY)=.|[A-Za-z0-9+/]{43}=([^A-Za-z0-9+/=]|$)' || true)
 if [ -n "$files" ] || [ "$lines" -gt 0 ]; then
   echo "Stopped: this commit looks like it contains a secret." >&2
   [ -z "$files" ] || echo "Files: $files" >&2

@@ -17,13 +17,13 @@ export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
     if (url.pathname === "/buy") return buy(env);
-    if (url.pathname === "/thanks") return thanks(request, url, env);
+    if (url.pathname === "/thanks") return thanks(request, url, env, context);
     if (url.pathname === "/lost-key") return lostKey(request, env, context);
     return env.ASSETS.fetch(request);
   },
   async scheduled(event, env) {
-    // A checkout can be paid up to a day after it was opened.
-    const since = Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60;
+    // Counts from when the checkout was opened. Bank payments can take many days to clear.
+    const since = Math.floor(Date.now() / 1000) - 21 * 24 * 60 * 60;
     for await (const session of purchases(env, { payment_link: env.PAYMENT_LINK_ID, status: "complete", "created[gte]": since })) await emailOnce(session, env);
   },
 };
@@ -33,7 +33,7 @@ function buy(env) {
   return Response.redirect(env.PAYMENT_LINK_URL, 302);
 }
 
-async function thanks(request, url, env) {
+async function thanks(request, url, env, context) {
   // Only opening the page may use up the one showing.
   if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
   const id = url.searchParams.get("session_id") ?? "";
@@ -48,9 +48,12 @@ async function thanks(request, url, env) {
     if (!isPaid(session)) {
       return page("Payment not finished", "<p>Your payment hasn’t gone through yet. Reload this page once it has.</p>", 402);
     }
-    const emailed = await emailOnce(session, env);
+    // Finishes even if the buyer closes the page.
+    const sending = emailOnce(session, env);
+    context.waitUntil(sending.catch(() => {}));
+    const emailed = await sending;
     const key = await licenseKey(id, env.LICENSE_KEY);
-    if (!await claim(env, id, "shown_at")) {
+    if (!await claimShowing(env, id)) {
       return page("Your key is in your email", `
 <p>For your security, this page shows a key only once. We also email it to the address you paid with.</p>
 <p>Can’t find it? <a href="/lost-key">Send it again</a>.</p>`);
@@ -65,7 +68,7 @@ async function thanks(request, url, env) {
 <pre>${key}</pre>
 <p><strong>This page shows your key only once.</strong> ${emailed
     ? "We’ve also emailed it to the address you paid with."
-    : "We couldn’t email it to you just now, so save it somewhere safe."}</p>`);
+    : "We couldn’t email it to you just now, so save it somewhere safe. We’ll try the email again shortly."}</p>`);
   } catch (error) {
     console.error("Checking a payment failed:", error.message);
     return page("Try again in a moment", "<p>We couldn’t check your payment just now. Your payment is safe. Reload this page in a minute.</p>", 502);
@@ -109,8 +112,12 @@ async function emailAgain(typed, env) {
     await env.DB.prepare("DELETE FROM lookups WHERE at < ?").bind(now - 24 * 60 * 60 * 1000).run();
     const ids = new Set();
     // Stripe refuses an email address together with a payment link, so purchases() checks the link.
-    for (const spelling of new Set([typed, typed.toLowerCase()])) {
-      for await (const session of purchases(env, { "customer_details[email]": spelling })) {
+    const searches = [...new Set([typed, typed.toLowerCase()])].map((spelling) => ({ "customer_details[email]": spelling }));
+    // Stripe may tell capitals apart, so the last resort is to look through every purchase.
+    searches.push({ payment_link: env.PAYMENT_LINK_ID, status: "complete" });
+    for (const search of searches) {
+      if (search.payment_link && ids.size) break;
+      for await (const session of purchases(env, search)) {
         const buyer = session.customer_details?.email;
         if (buyer?.toLowerCase() !== typed.toLowerCase() || ids.has(session.id)) continue;
         ids.add(session.id);
@@ -124,16 +131,32 @@ async function emailAgain(typed, env) {
 }
 
 // Emails a new buyer their key. True if it has been sent, now or before.
+//
+// emailing_at keeps two visits from both sending. It runs out after five minutes, so an email
+// that was cut off is sent by the timer instead of being lost.
 async function emailOnce(session, env) {
-  if (!await claim(env, session.id, "emailed_at")) return true;
+  const id = await orderId(session.id);
+  const now = Date.now();
+  const [, begin] = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO orders (id) VALUES (?)").bind(id),
+    env.DB.prepare(
+      "UPDATE orders SET emailing_at = ?1 WHERE id = ?2 AND emailed_at IS NULL AND (emailing_at IS NULL OR emailing_at < ?3)",
+    ).bind(now, id, now - 5 * 60 * 1000),
+  ]);
+  if (begin.meta.changes !== 1) {
+    return (await env.DB.prepare("SELECT emailed_at FROM orders WHERE id = ?").bind(id).first("emailed_at")) !== null;
+  }
   try {
     await sendKey(session, env);
-    return true;
   } catch (error) {
     console.error("Emailing a key failed:", error.code ?? "", error.message);
-    await env.DB.prepare("UPDATE orders SET emailed_at = NULL WHERE id = ?").bind(await orderId(session.id)).run();
+    await env.DB.prepare("UPDATE orders SET emailing_at = NULL WHERE id = ?").bind(id).run()
+      .catch((reset) => console.error("Allowing another try failed:", reset.message));
     return false;
   }
+  await env.DB.prepare("UPDATE orders SET emailed_at = ? WHERE id = ?").bind(Date.now(), id).run()
+    .catch((error) => console.error("Recording an email failed:", error.message));
+  return true;
 }
 
 async function sendKey(session, env) {
@@ -177,12 +200,12 @@ https://tabmux.sh`,
   });
 }
 
-// Marks a purchase as shown or emailed. True only for the first to ask.
-async function claim(env, sessionId, column) {
+// Marks a purchase as shown. True only for the first to ask.
+async function claimShowing(env, sessionId) {
   const id = await orderId(sessionId);
   const [, update] = await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO orders (id) VALUES (?)").bind(id),
-    env.DB.prepare(`UPDATE orders SET ${column} = ? WHERE id = ? AND ${column} IS NULL`).bind(Date.now(), id),
+    env.DB.prepare("UPDATE orders SET shown_at = ? WHERE id = ? AND shown_at IS NULL").bind(Date.now(), id),
   ]);
   return update.meta.changes === 1;
 }

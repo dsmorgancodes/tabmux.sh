@@ -113,3 +113,15 @@ private func order(_ ids: CGWindowID...) -> WindowOrder {
     #expect(k.keyDown(53, flags: .maskCommand, isRepeat: false) == .perform(.switcherCancel))
     #expect(k.flagsChanged([]) == nil)
 }
+
+@Test func otherKeysDoNothingWhileTheListIsOpen() {
+    var k = Keys()
+    #expect(k.keyDown(12, flags: .maskCommand, isRepeat: false) == .pass)
+    _ = k.keyDown(48, flags: .maskCommand, isRepeat: false)
+    #expect(k.keyDown(12, flags: .maskCommand, isRepeat: false) == .swallow)
+    #expect(k.keyDown(13, flags: [.maskCommand, .maskShift], isRepeat: false) == .swallow)
+    // If macOS never reported Command being let go, typing must still work.
+    #expect(k.keyDown(12, flags: [], isRepeat: false) == .pass)
+    #expect(k.flagsChanged([]) == .switcherCommit)
+    #expect(k.keyDown(12, flags: .maskCommand, isRepeat: false) == .pass)
+}

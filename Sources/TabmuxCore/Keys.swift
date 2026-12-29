@@ -42,7 +42,11 @@ public struct Keys: Sendable {
             switching = false
             return .perform(.switcherCancel)
         }
-        guard let action = actions[Shortcut(code, Modifiers(flags))] else { return .pass }
+        let held = Modifiers(flags)
+        guard let action = actions[Shortcut(code, held)] else {
+            // Otherwise Command-Q would quit the app you are leaving, not the one highlighted.
+            return switching && held.isSuperset(of: switcherModifiers) ? .swallow : .pass
+        }
         if case .switcherStep = action {
             switching = true
             return .perform(action)

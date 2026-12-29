@@ -2,7 +2,6 @@ import Foundation
 import TabmuxCore
 
 /// Keeps the trial in the settings and in a file, so clearing one does not restart it.
-/// This is a reminder to pay, not a lock: a determined person could remove both.
 struct TrialStore {
     let store: UserDefaults
     let file: URL

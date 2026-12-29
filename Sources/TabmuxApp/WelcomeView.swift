@@ -1,4 +1,3 @@
-import ServiceManagement
 import SwiftUI
 import TabmuxCore
 
@@ -7,7 +6,6 @@ final class WelcomeModel: ObservableObject {
     @Published private(set) var license: License?
     @Published var hasPermission = false
     @Published var keyIsWrong = false
-    @Published private(set) var opensAtLogin = SMAppService.mainApp.status == .enabled
 
     /// Days left in the trial, counting today. Nil before it starts.
     @Published private(set) var daysLeft: Int?
@@ -62,11 +60,6 @@ final class WelcomeModel: ObservableObject {
         self.license = license
         store.set(license.key, forKey: Self.key)
     }
-
-    func setOpensAtLogin(_ opens: Bool) {
-        try? opens ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-        opensAtLogin = SMAppService.mainApp.status == .enabled
-    }
 }
 
 private extension Bundle {
@@ -75,6 +68,8 @@ private extension Bundle {
 
 struct WelcomeView: View {
     @ObservedObject var model: WelcomeModel
+    @ObservedObject var settings: SettingsModel
+    @ObservedObject var login: LoginItem
     let close: () -> Void
     @State private var key = ""
 
@@ -159,10 +154,22 @@ struct WelcomeView: View {
 
     private var ready: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Tap ⌘ Tab to flip between two windows. Press ⌥ ⇧ E to fill your desktop evenly. To change a shortcut, click the tabmux logo in the menu bar.")
-            Toggle("Open tabmux when I log in", isOn: Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
+            Text(hints)
+            Toggle("Open tabmux when I log in", isOn: Binding(get: { login.isOn }, set: login.set))
             Button("Start using tabmux", action: close).keyboardShortcut(.defaultAction)
         }
+    }
+
+    /// Names the keys as they are set now, on this keyboard.
+    private var hints: String {
+        func keys(_ command: Command) -> String? {
+            settings.shortcuts[command].map { keyCaps($0, for: command).joined(separator: " ") }
+        }
+        return [
+            keys(.switchWindows).map { "Tap \($0) to flip between two windows." },
+            keys(.fillEvenly).map { "Press \($0) to fill your desktop evenly." },
+            "To change a shortcut, click the tabmux logo in the menu bar.",
+        ].compactMap { $0 }.joined(separator: " ")
     }
 
     private func submit() { model.unlock(with: key) }
@@ -177,8 +184,10 @@ func askForAccessibility() {
 
 final class WelcomeWindow {
     private let model: WelcomeModel
+    private let settings: SettingsModel
+    private let login: LoginItem
     private lazy var window: NSWindow = {
-        let view = WelcomeView(model: model) { [weak self] in self?.window.close() }
+        let view = WelcomeView(model: model, settings: settings, login: login) { [weak self] in self?.window.close() }
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
         window.title = "tabmux"
         window.styleMask = [.titled, .closable]
@@ -187,11 +196,14 @@ final class WelcomeWindow {
         return window
     }()
 
-    init(model: WelcomeModel) {
+    init(model: WelcomeModel, settings: SettingsModel, login: LoginItem) {
         self.model = model
+        self.settings = settings
+        self.login = login
     }
 
     func show() {
+        login.refresh()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

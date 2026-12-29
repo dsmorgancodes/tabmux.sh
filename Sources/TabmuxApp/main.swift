@@ -5,9 +5,10 @@ import TabmuxCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let controller = Controller()
     private let settings = SettingsModel()
-    private lazy var settingsWindow = SettingsWindow(model: settings)
+    private let login = LoginItem()
+    private lazy var settingsWindow = SettingsWindow(model: settings, login: login)
     private let welcome = WelcomeModel()
-    private lazy var welcomeWindow = WelcomeWindow(model: welcome)
+    private lazy var welcomeWindow = WelcomeWindow(model: welcome, settings: settings, login: login)
     private lazy var updater = SPUStandardUpdaterController(
         startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self
     )
@@ -26,6 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var paused = false
     /// True once macOS has let tabmux see the keyboard.
     private var running = false
+    /// True after permission was taken away, until it is given again.
+    private var lostPermission = false
+    private var looksSinceLost = 0
+    private var lastProbe = Date()
     /// False once the trial ends, until tabmux is unlocked.
     private var unlocked = false
     private var isOn: Bool { running && unlocked && !paused }
@@ -68,13 +73,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func tick() {
-        let isAllowed = running || AXIsProcessTrusted()
+        if running, !isStillAllowed() { stopRunning() }
+        let isAllowed = running || AXIsProcessTrusted() && (!lostPermission || KeyTap.isAllowed())
         if welcome.hasPermission != isAllowed { welcome.hasPermission = isAllowed }
         welcome.checkTrial()
         let wasUnlocked = unlocked
         unlocked = welcome.canUse
         if !running, isAllowed, unlocked, tap.start() {
             running = true
+            lostPermission = false
+            tap.setEnabled(isOn)
             applyLayouts()
         } else if running, unlocked != wasUnlocked {
             // The trial ended, or a key was entered after it did.
@@ -83,11 +91,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             applyLayouts()
             if !unlocked { welcomeWindow.show() }
         }
+        if lostPermission, !running {
+            // Once could be a hiccup, which is not worth interrupting you for.
+            looksSinceLost += 1
+            if looksSinceLost == 2 { welcomeWindow.show() }
+        }
         status.title = statusText
         buy.isHidden = welcome.license != nil
         pause.isEnabled = running && unlocked
         if settings.hasPermission != running { settings.hasPermission = running }
         if isOn { controller.tick() }
+    }
+
+    private func isStillAllowed() -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        guard Date().timeIntervalSince(lastProbe) > 5 else { return true }
+        lastProbe = Date()
+        return KeyTap.isAllowed()
+    }
+
+    /// Accessibility was turned off while tabmux was running.
+    private func stopRunning() {
+        tap.stop()
+        running = false
+        lostPermission = true
+        looksSinceLost = 0
+        controller.endSwitching()
+        applyLayouts()
     }
 
     private var statusText: String {
