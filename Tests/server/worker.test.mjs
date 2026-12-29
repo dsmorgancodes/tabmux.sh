@@ -51,6 +51,7 @@ function stripeList(sessions) {
     const query = new URL(address).searchParams;
     stripeCalls.push(query);
     const email = query.get("customer_details[email]");
+    if (email && query.has("payment_link")) return Response.json({ error: { message: `Not both for ${email}` } }, { status: 400 });
     const found = sessions.filter((s) => !email || s.customer_details.email === email);
     const next = found.findIndex((s) => s.id === query.get("starting_after")) + 1;
     return Response.json({ data: found.slice(next, next + 1), has_more: next + 1 < found.length });
@@ -126,7 +127,12 @@ test("the timer emails every new buyer once, and nobody else", async () => {
 });
 
 test("a lost key goes only to the address on the purchase", async () => {
-  stripeList([paid, { ...paid, id: "cs_test_second000000", customer_details: { email: "two@example.com" } }]);
+  stripeList([
+    paid,
+    { ...paid, id: "cs_test_second000000", customer_details: { email: "two@example.com" } },
+    { ...paid, id: "cs_test_other0000000", payment_link: "plink_other" },
+    { ...paid, id: "cs_test_unpaid000000", payment_status: "unpaid", status: "open" },
+  ]);
   const known = await askFor("Buyer@Example.com");
   const unknown = await askFor("stranger@example.com");
   const [a, b] = [await known.text(), await unknown.text()];

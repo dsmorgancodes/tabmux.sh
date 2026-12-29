@@ -24,7 +24,7 @@ export default {
   async scheduled(event, env) {
     // A checkout can be paid up to a day after it was opened.
     const since = Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60;
-    for await (const session of purchases(env, { "created[gte]": since })) await emailOnce(session, env);
+    for await (const session of purchases(env, { payment_link: env.PAYMENT_LINK_ID, status: "complete", "created[gte]": since })) await emailOnce(session, env);
   },
 };
 
@@ -108,6 +108,7 @@ async function emailAgain(typed, env) {
   try {
     await env.DB.prepare("DELETE FROM lookups WHERE at < ?").bind(now - 24 * 60 * 60 * 1000).run();
     const ids = new Set();
+    // Stripe refuses an email address together with a payment link, so purchases() checks the link.
     for (const spelling of new Set([typed, typed.toLowerCase()])) {
       for await (const session of purchases(env, { "customer_details[email]": spelling })) {
         const buyer = session.customer_details?.email;
@@ -189,7 +190,7 @@ async function claim(env, sessionId, column) {
 // Every paid tabmux checkout that matches a search.
 async function* purchases(env, search) {
   if (!env.PAYMENT_LINK_ID) return;
-  const query = new URLSearchParams({ ...search, payment_link: env.PAYMENT_LINK_ID, status: "complete", limit: 100 });
+  const query = new URLSearchParams({ ...search, limit: 100 });
   for (;;) {
     const list = await stripe(env, `?${query}`);
     yield* list.data.filter((session) => isOurs(session, env) && isPaid(session));
@@ -205,7 +206,12 @@ async function stripe(env, path) {
     signal: AbortSignal.timeout(10_000),
   });
   if (answer.status === 404) return null;
-  if (!answer.ok) throw new Error(`Stripe answered ${answer.status}`);
+  if (!answer.ok) {
+    const { error } = await answer.json().catch(() => ({}));
+    // Stripe's reason, without any address it repeats.
+    const reason = answer.status === 400 ? ` ${error?.message ?? ""}`.replace(/\S+@\S+/g, "[address]") : "";
+    throw new Error(`Stripe answered ${answer.status}${reason}`);
+  }
   return answer.json();
 }
 
